@@ -3854,6 +3854,72 @@ async function run() {
         }
 
 
+        // ---------- 69) v1.41.81：月度结账默认盯「上月」，不再记住上次手选的月份 ----------
+        // 用户 12-02 反馈：每次打开结账清单都显示 2026 年 10 月。根因是上次手选的月份
+        // 被存进本机 uiPrefs.closeMonth，只要那个月还有数据就一直用它 —— 跟现在是几月无关。
+        stage = '69';
+        console.log('\n--- stage 69：月度结账默认上月（不记住手选月份） ---');
+        {
+            const src69 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            ok('uiPrefs 不再保存 closeMonth（关掉 App 不会再停在旧月份）',
+                src69.indexOf('closeMonth: state.closeMonth') < 0);
+            ok('启动时不再从本机读回 closeMonth（老存档里的字段一律忽略）',
+                src69.indexOf('ui.closeMonth') < 0);
+            ok('源码：默认月先试「上月」，上月没记录才退回更早的月份',
+                /const lastMonth = `\$\{p\.y\}-\$\{String\(p\.m\)\.padStart\(2, '0'\)\}`;[\s\S]{0,120}?months\.indexOf\(lastMonth\) >= 0\) return lastMonth;/.test(src69));
+            const r69 = ev(`(function(){
+                var oB = state.balances, oT = state.transactions, oR = state.returns,
+                    oL = state.lendings, oC = state.closeMonth;
+                var p = prevMonthYM();
+                var last = p.y + '-' + String(p.m).padStart(2,'0');
+                var older = (function(){ var y=p.y, m=p.m-1; if(m===0){y-=1;m=12;} return y+'-'+String(m).padStart(2,'0'); })();
+                state.balances = []; state.returns = []; state.lendings = []; state.closeMonth = null;
+                // ① 上月有流水 → 就结上月
+                state.transactions = [{ date: last + '-15', type:'expense', amount: 12 }];
+                var both = closeCheckMonth();
+                // ② 上月一条都没有 → 退回上一个有数据的月
+                state.transactions = [{ date: older + '-15', type:'expense', amount: 12 }];
+                var onlyOlder = closeCheckMonth();
+                // ③ 本次打开期间手选了一个月，仍然算数（只是不落盘）
+                state.transactions = [{ date: last + '-15', type:'expense', amount: 12 },
+                                      { date: older + '-15', type:'expense', amount: 12 }];
+                state.closeMonth = older;
+                var picked = closeCheckMonth();
+                state.balances = oB; state.transactions = oT; state.returns = oR;
+                state.lendings = oL; state.closeMonth = oC;
+                return JSON.stringify([last, older, both, onlyOlder, picked]);
+            })()`);
+            const m69 = JSON.parse(r69);
+            ok('上月有记录 → 默认就落在上月（12 月打开就是 11 月）', m69[2] === m69[0], r69);
+            ok('上月一条记录都没有 → 退回上一个有数据的月，不显示空清单', m69[3] === m69[1], r69);
+            ok('本次打开期间手选的月份仍然生效（只是关掉 App 后不保留）', m69[4] === m69[1], r69);
+            ok('退回更早的月份时，进度行会写清原因（「X月还没有记录，先看Y月」）',
+                src69.indexOf('还没有记录，先看') > 0 && src69.indexOf('fallbackNote81') > 0);
+            const dom69 = JSON.parse(ev(`(function(){
+                var oA = state.accounts, oB = state.balances, oT = state.transactions,
+                    oR = state.returns, oL = state.lendings, oC = state.closeMonth, oO = state.balanceOwner;
+                var p = prevMonthYM();
+                var older = (function(){ var y=p.y, m=p.m-1; if(m===0){y-=1;m=12;} return y+'-'+String(m).padStart(2,'0'); })();
+                state.balanceOwner = '本人';
+                state.accounts = [{ id:'c69', name:'测试账户', kind:'asset', bucket:'cash' }];
+                state.balances = [{ accountId:'c69', month: older, amount: 1000, member:'本人', cat:'cash' }];
+                state.transactions = []; state.returns = []; state.lendings = []; state.closeMonth = null;
+                renderCloseCard();
+                var out = JSON.stringify({
+                    hidden: document.getElementById('closeCard').classList.contains('hidden'),
+                    text: document.getElementById('closeProgress').textContent,
+                    sel: (document.getElementById('closeMonthSelect')||{}).value || ''
+                });
+                state.accounts = oA; state.balances = oB; state.transactions = oT;
+                state.returns = oR; state.lendings = oL; state.closeMonth = oC; state.balanceOwner = oO;
+                renderCloseCard();
+                return out;
+            })()`));
+            ok('实测：上月没记录时卡片照常显示，进度行写「11月还没有记录，先看10月」',
+                dom69.hidden === false && dom69.text.indexOf('还没有记录，先看') > 0, JSON.stringify(dom69));
+        }
+
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

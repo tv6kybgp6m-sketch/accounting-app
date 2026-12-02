@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.80';
+const APP_VERSION = '1.41.81';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -748,7 +748,8 @@ function saveStateNow() {
             balancePeriod: state.balancePeriod,
             reportPeriod: state.reportPeriod,
             returnPeriod: state.returnPeriod,
-            closeMonth: state.closeMonth,
+            // v1.41.81：closeMonth 不再落盘。月度结账每个月都是新任务，记住上次选的月份
+            // 会让清单永远停在那个月（12 月打开还显示 10 月）；现在关掉 App 再开回「上月」。
             closeCollapsed: !!state.closeCollapsed,
         },
     };
@@ -4358,8 +4359,9 @@ function loadState() {
             ['balancePeriod', 'reportPeriod', 'returnPeriod'].forEach(k => {
                 if (['month', 'year', 'all'].indexOf(ui[k]) >= 0) state[k] = ui[k];
             });
-            if (typeof ui.closeMonth === 'string') state.closeMonth = ui.closeMonth;
             if (typeof ui.closeCollapsed === 'boolean') state.closeCollapsed = ui.closeCollapsed;
+            // v1.41.81：老存档里的 uiPrefs.closeMonth 一律忽略（读了就会又停在旧月份）。
+            // 字段留着不删，旧备份导进来也不会报错；新存档已经不写它了。
             // 仪表盘页面已移除：旧设置迁移到交易记录
             if (state.settings.defaultView === 'dashboard') state.settings.defaultView = 'transactions';
 
@@ -9434,13 +9436,23 @@ function closeCandidateMonths() {
     return [...set].sort();
 }
 
-// 结账清单默认盯"最近一个已经过完的月"：当月还没过完，催结账没意义。
+// 结账清单默认盯「上月」：当月还没过完，催结账没意义。
+// v1.41.81：以前这里先看 state.closeMonth（上次手选的月份，而且存在本机 uiPrefs 里），
+// 只要那个月还有数据就一直用它 —— 于是 12 月打开还停在 10 月，跟现在是几月无关。
+// 月度结账每个月都是新任务，不该跟着上次的选择走；资产负债页 / 收益页早在 v1.41.64
+// 就统一成「冷启动回上月」，三页口径应当一致。
+// state.closeMonth 只保留「本次打开期间手选过」这一层意思，不再落盘（关掉 App 就回上月）。
+// 兜底：上月一笔记录都没有（进不了候选月）→ 退到最近一个有数据的已过完的月，
+// 由 renderCloseCard 在进度行说明一句，不给你看一个空清单。
 function closeCheckMonth() {
     const months = closeCandidateMonths();
     if (!months.length) return null;
     if (state.closeMonth && months.indexOf(state.closeMonth) >= 0) return state.closeMonth;
     const now = new Date();
     const nowKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const p = prevMonthYM();
+    const lastMonth = `${p.y}-${String(p.m).padStart(2, '0')}`;
+    if (months.indexOf(lastMonth) >= 0) return lastMonth;
     const past = months.filter(m => m < nowKey);
     return past.length ? past[past.length - 1] : months[months.length - 1];
 }
@@ -9482,9 +9494,15 @@ function renderCloseCard() {
         }
     }
     const who = state.balanceOwner === 'all' ? '全家' : state.balanceOwner;
+    // v1.41.81：上月还没有任何记录、清单退到了更早的月份时，把原因写在进度行里
+    const p81 = prevMonthYM();
+    const lastMonth81 = `${p81.y}-${String(p81.m).padStart(2, '0')}`;
+    const fallbackNote81 = month < lastMonth81
+        ? `${Number(lastMonth81.slice(5))}月还没有记录，先看${Number(month.slice(5))}月`
+        : '';
     document.getElementById('closeProgress').textContent = (todo === 0
         ? `已结清 · 已排除 ${excluded} 个无余额账户`
-        : `还有 ${todo} 项待处理`) + ` · ${who}`;
+        : `还有 ${todo} 项待处理`) + ` · ${who}` + (fallbackNote81 ? ` · ${fallbackNote81}` : '');
 
     const ICONS = { ok: 'fa-circle-check', warn: 'fa-circle-exclamation', info: 'fa-circle-info' };
     const list = document.getElementById('closeList');
