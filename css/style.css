@@ -2101,7 +2101,7 @@ body.cat-dragging {
     box-shadow: var(--shadow-lg);
     overflow: hidden;
     position: relative;          /* v1.39.90：右下角缩放手柄要相对弹窗定位 */
-    animation: modalIn 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: modalIn 0.25s cubic-bezier(0.32, 0.72, 0, 1);
 }
 /* v1.39.90：弹窗可缩放。
    只在用户真的拖过之后才加 .modal-resized —— 默认外观一点不变，
@@ -2132,7 +2132,7 @@ body.cat-dragging {
 @media (max-width: 640px) { .modal-resize-grip { display: none; } }
 
 @keyframes modalIn {
-    from { opacity: 0; transform: scale(0.9) translateY(20px); }
+    from { opacity: 0; transform: scale(0.96) translateY(8px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
@@ -2623,7 +2623,7 @@ body.cat-dragging {
     display: flex;
     align-items: center;
     gap: 8px;
-    animation: toastIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: toastIn 0.3s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 [data-theme="dark"] .toast {
@@ -2637,7 +2637,7 @@ body.cat-dragging {
 .toast.info i { color: var(--accent-text); }
 
 @keyframes toastIn {
-    from { opacity: 0; transform: translateY(20px) scale(0.9); }
+    from { opacity: 0; transform: translateY(10px) scale(0.96); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -6603,3 +6603,23 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 /* 现在它和报表页的 #reportYmBtn 同一套：胶囊 + 小箭头，点开是年月轮盘。 */
 #reviewModal .review-ym .ym-anchor-btn { flex: 0 0 auto; white-space: nowrap; }
 #reviewModal .review-ym .ym-anchor-btn #reviewPeriodLabel { font-weight: 600; }
+
+/* ===== v1.41.82：尊重系统的「减弱动态效果」，并去掉弹窗/tooltip 的过冲 ===== */
+/* ① 过冲曲线（cubic-bezier 的 y1 = 1.56）已经换成不过冲的 (0.32,0.72,0,1)，
+      入场缩放也从 0.9 收到 0.96 —— 过冲只该给「带着速度甩出去」的东西，
+      弹窗/提示条是自己出现的，冲过头再缩回来读起来就是廉价。 */
+/* ② 系统开了「减弱动态效果」时，把位移类动画全收掉，只留颜色/透明度的变化。
+      iOS 设置里这一项是给前庭敏感的人用的，程序不读它等于无视系统设置。 */
+@media (prefers-reduced-motion: reduce) {
+    .modal { animation: none !important; }
+    .toast { animation: none !important; }
+    .toast.fade-out { animation: none !important; opacity: 0; }
+    .numpad-btn { transition: background-color 0.08s linear !important; }
+    .numpad-btn:active,
+    .numpad-btn.is-pressed,
+    #transactionModal .numpad-btn:active,
+    #transactionModal .numpad-btn.is-pressed { transform: none !important; }
+    /* 翻页/切页：JS 那边也会把时长按 0 处理，这里兜一道底 */
+    .page-flip-layer { transition: none !important; }
+    .view { transition: none !important; }
+}

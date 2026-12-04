@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.81';
+const APP_VERSION = '1.41.82';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -16846,14 +16846,49 @@ function initEventListeners() {
         const content = document.querySelector('.main-content');
         if (!content) return;
         const isMobile = () => window.innerWidth <= 640 && !document.documentElement.classList.contains('mac-app');
+        const reduceMotion = () => {
+            try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+        };
         let x0 = 0, y0 = 0, tracking = false, blocked = false, flipping = false, swiped = false;
         let curView = null, nextView = null, nextName = null, width = 0;
+        // v1.41.82：边界橡皮筋（没有下一页时也要跟手）
+        let edging = false, edgeSign = -1;
+        // v1.41.82：收尾定时器。翻页动画没落地时又来了新手势，要先把它落地，否则两套状态互相踩。
+        let settleTimer = null, settlePending = null;
+        // v1.41.82：最近几次 touchmove 的采样，用来算松手速度。
+        // 原来只按「拖了多远」决定翻不翻，甩一下也不动 —— 与 Apple 的手感差在这一处。
+        const samples = [];
+        const pushSample = (x, t) => { samples.push({ x, t }); if (samples.length > 5) samples.shift(); };
+        // 松手速度（px/ms）：取最早和最晚两个采样点，比只看最后两点稳（末点常是一个静止帧）
+        function releaseSpeed() {
+            if (samples.length < 2) return 0;
+            const a = samples[0], b = samples[samples.length - 1];
+            const dt = b.t - a.t;
+            if (dt <= 0) return 0;
+            return (b.x - a.x) / dt;
+        }
+        // Apple 的惯性投影（Designing Fluid Interfaces 里的指数衰减式，不是物理课本的 v²/2a）
+        function projectPx(v) {
+            const d = 0.998;
+            return ((v * 1000) / 1000) * d / (1 - d);
+        }
+        // 边界阻尼：越往外拖越难，手能感觉到「到头了」
+        function rubberband(over, dim, constant = 0.55) {
+            return (over * dim * constant) / (dim + constant * Math.abs(over));
+        }
 
         function visibleItems() {
             const bar = document.querySelector('.nav-menu');
             if (!bar) return [];
             return Array.from(bar.querySelectorAll('.nav-item'))
                 .filter(el => window.getComputedStyle(el).display !== 'none');   // 隐藏的预算管理不算
+        }
+        function activeView() {
+            const items = visibleItems();
+            const idx = items.findIndex(el => el.classList.contains('active'));
+            if (idx < 0) return null;
+            const el = document.getElementById('view-' + items[idx].dataset.view);
+            return el ? { items, idx, el } : null;
         }
         function beginFlip(dx) {
             const items = visibleItems();
@@ -16886,11 +16921,60 @@ function initEventListeners() {
             const from = dx < 0 ? width : -width;        // 目标页起始位置：左滑从右侧进
             nextView.style.transform = 'translateX(' + (from + d) + 'px)';
         }
-        function endFlip(dx, commit) {
+        // 到底了：这一页跟着手指走一点，但越拖越难（不是硬停）
+        function beginEdge(dx) {
+            const a = activeView();
+            if (!a) return false;
+            const next = a.idx + (dx < 0 ? 1 : -1);
+            if (next >= 0 && next < a.items.length) return false;   // 不是边界，交给 beginFlip
+            curView = a.el;
+            width = content.clientWidth || window.innerWidth;
+            edgeSign = dx < 0 ? -1 : 1;
+            curView.style.transition = 'none';
+            edging = true;
+            return true;
+        }
+        function moveEdge(dx) {
+            if (!edging || !curView) return;
+            const over = edgeSign < 0 ? Math.min(0, dx) : Math.max(0, dx);
+            curView.style.transform = 'translateX(' + rubberband(over, width) + 'px)';
+        }
+        function endEdge() {
+            if (!edging) return;
+            edging = false;
+            const v = curView;
+            if (!v) return;
+            const dur = reduceMotion() ? 0 : 200;
+            v.style.transition = dur ? 'transform ' + dur + 'ms cubic-bezier(0.32, 0.72, 0, 1)' : 'none';
+            v.style.transform = 'translateX(0)';
+            setTimeout(() => {
+                if (!v) return;
+                v.style.transition = ''; v.style.transform = '';
+                if (curView === v) curView = null;
+            }, dur + 20);
+        }
+        function settleFlip(fromView, toView, toName, commit) {
+            content.classList.remove('page-flipping');
+            content.style.height = '';
+            [fromView, toView].forEach(v => {
+                if (!v) return;
+                v.classList.remove('page-flip-layer');
+                v.style.transition = ''; v.style.transform = ''; v.style.display = '';
+            });
+            if (commit) switchView(toName);              // 无动画落地（switchView 只切 active + 回顶）
+            curView = nextView = null; nextName = null;
+            settleTimer = null; settlePending = null;
+        }
+        function endFlip(dx, commit, v) {
             if (!flipping) return;
             flipping = false;
-            const dur = 220;
-            [curView, nextView].forEach(v => { v.style.transition = 'transform ' + dur + 'ms ease-out'; });
+            const instant = reduceMotion();
+            // 甩得越快收尾越短：CSS transition 没法直接接速度，用它做一个近似交接
+            const speed = Math.min(Math.abs(v || 0), 3);
+            const dur = instant ? 0 : Math.round(Math.max(140, Math.min(260, 260 - speed * 60)));
+            [curView, nextView].forEach(el => {
+                el.style.transition = dur ? 'transform ' + dur + 'ms cubic-bezier(0.32, 0.72, 0, 1)' : 'none';
+            });
             if (commit) {
                 curView.style.transform = 'translateX(' + (dx < 0 ? -width : width) + 'px)';
                 nextView.style.transform = 'translateX(0)';
@@ -16899,49 +16983,66 @@ function initEventListeners() {
                 nextView.style.transform = 'translateX(' + (dx < 0 ? width : -width) + 'px)';
             }
             const fromView = curView, toView = nextView, toName = nextName;
-            setTimeout(() => {
-                content.classList.remove('page-flipping');
-                content.style.height = '';
-                [fromView, toView].forEach(v => {
-                    v.classList.remove('page-flip-layer');
-                    v.style.transition = ''; v.style.transform = ''; v.style.display = '';
-                });
-                if (commit) {
-                    swiped = true;
-                    setTimeout(() => { swiped = false; }, 400);
-                    switchView(toName);                  // 无动画落地（switchView 只切 active + 回顶）
-                }
-                curView = nextView = null; nextName = null;
-            }, dur + 20);
+            settlePending = () => settleFlip(fromView, toView, toName, commit);
+            if (dur === 0) { settleFlip(fromView, toView, toName, commit); return; }
+            settleTimer = setTimeout(() => { const fn = settlePending; if (fn) fn(); }, dur + 20);
+        }
+        // 上一次收尾还没落地就来了新手势：先把它落地，避免两套状态互踩
+        function settleNow() {
+            if (!settlePending) return;
+            if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
+            const fn = settlePending; settlePending = null;
+            fn();
         }
 
         content.addEventListener('touchstart', e => {
             if (!isMobile() || !e.touches || e.touches.length !== 1) { tracking = false; return; }
+            settleNow();
+            samples.length = 0;
+            swiped = false;
             const t = e.touches[0];
             blocked = !!(e.target && e.target.closest && e.target.closest('canvas, .chart-container, .chart-card'));
             x0 = t.clientX; y0 = t.clientY; tracking = true;
+            pushSample(t.clientX, e.timeStamp || performance.now());
         }, { passive: true });
         content.addEventListener('touchmove', e => {
             if (!tracking || blocked || !e.touches || !e.touches[0]) return;
             const t = e.touches[0];
+            pushSample(t.clientX, e.timeStamp || performance.now());
             const dx = t.clientX - x0, dy = t.clientY - y0;
-            if (!flipping) {
+            if (!flipping && !edging) {
                 if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;   // 竖滑/轻点不翻
-                if (!beginFlip(dx)) { tracking = false; return; }                      // 边界页没有下一页
+                if (!beginFlip(dx)) beginEdge(dx);                                     // 边界页：改成阻尼跟手
             }
             if (e.cancelable) e.preventDefault();
-            moveFlip(dx);
+            if (flipping) moveFlip(dx); else if (edging) moveEdge(dx);
         }, { passive: false });
         content.addEventListener('touchend', e => {
             if (!tracking) return;
             tracking = false;
-            if (!flipping) return;
             const t = e.changedTouches && e.changedTouches[0];
             const dx = t ? t.clientX - x0 : 0;
-            endFlip(dx, Math.abs(dx) > width * 0.35);
+            if (t) pushSample(t.clientX, e.timeStamp || performance.now());
+            // 这一次是真的滑动了：紧跟的 click 要挡一下（只挡 120ms，别把用户主动的点也吃掉）
+            if (flipping || edging) {
+                swiped = true;
+                setTimeout(() => { swiped = false; }, 120);
+            }
+            if (edging) { samples.length = 0; endEdge(); return; }
+            if (!flipping) { samples.length = 0; return; }
+            const v = releaseSpeed();
+            // 落点 = 当前位移 + 惯性投影。甩一下（v 大）即使只划了 100px 也能翻过去。
+            const projected = dx + projectPx(v);
+            samples.length = 0;
+            endFlip(dx, Math.abs(projected) > width * 0.35, v);
         });
-        content.addEventListener('touchcancel', () => { tracking = false; if (flipping) endFlip(0, false); });
-        // 翻页后紧跟的 click 吞掉，防止误点开列表行/按钮
+        content.addEventListener('touchcancel', () => {
+            tracking = false;
+            samples.length = 0;
+            if (flipping) endFlip(0, false, 0);
+            else if (edging) endEdge();
+        });
+        // 翻页后紧跟的 click 吞掉，防止误点开列表行/按钮（窗口已从 400ms 收到 120ms）
         content.addEventListener('click', e => {
             if (swiped) { e.stopPropagation(); e.preventDefault(); swiped = false; }
         }, true);
@@ -17290,6 +17391,21 @@ function _onModalGripDown(e) {
     document.addEventListener('touchend', up);
 }
 
+// v1.41.82：跨天重画。
+// 流水表头上的「今天 / 昨天」是画页面那一刻算出来的死字符串，App 一直不关就永远停在
+// 打开那天（用户 12-03 反馈：昨天手机记的一笔，今天在 Mac 上还显示「今天」，退出重开才对）。
+// 每分钟看一眼日期变没变，变了就重画当前页；正开着弹窗就先不打断，等关掉再补。
+let __renderedDay = null;
+function checkDayRollover() {
+    const today = _ymd(Date.now());
+    if (!__renderedDay) { __renderedDay = today; return; }
+    if (today === __renderedDay) return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;   // 正在填表，别打断
+    __renderedDay = today;
+    renderView(state.currentView);
+    updateSidebarSummary();
+}
+
 async function init() {
     try { localStorage.setItem('bk_init', 'start|' + Date.now()); } catch (e) { /* 排障标记，失败无所谓 */ }
     loadRemoteSyncConfig();
@@ -17322,6 +17438,13 @@ async function init() {
     const _bl = document.getElementById('bootLoading'); if (_bl) _bl.remove();
     // v1.41.74：第一屏画完再问"账本不见了，要不要从本地副本恢复"，免得挡在加载动画前面
     setTimeout(maybeAskRestoreFromPrev, 500);
+
+    // v1.41.82：跨天自动重画（实现见 checkDayRollover）。启动时先记住今天。
+    __renderedDay = _ymd(Date.now());
+    setInterval(checkDayRollover, 60000);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkDayRollover();
+    });
 
     // v1.41.10：加密开着就先盖锁屏、只输一次口令，再往下跑同步。
     // 放在首屏渲染之后、任何同步链路之前：底下已经是完整的界面（会被糊掉），

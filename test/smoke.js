@@ -3015,7 +3015,7 @@ async function run() {
             app62.indexOf("const content = document.querySelector('.main-content')") >= 0 &&
             app62.indexOf('function beginFlip(dx)') >= 0 &&
             app62.indexOf('function moveFlip(dx)') >= 0 &&
-            app62.indexOf('function endFlip(dx, commit)') >= 0 &&
+            app62.indexOf('function endFlip(dx, commit, v)') >= 0 &&
             app62.indexOf("e.target.closest('canvas, .chart-container, .chart-card')") >= 0 &&
             app62.indexOf("content.addEventListener('touchmove'") >= 0 &&
             css62.indexOf('.view.page-flip-layer') >= 0 &&
@@ -3917,6 +3917,94 @@ async function run() {
             })()`));
             ok('实测：上月没记录时卡片照常显示，进度行写「11月还没有记录，先看10月」',
                 dom69.hidden === false && dom69.text.indexOf('还没有记录，先看') > 0, JSON.stringify(dom69));
+        }
+
+
+        // ---------- 70) v1.41.82：翻页手感（惯性/边界阻尼/不吞点击）+ 减弱动效 + 跨天重画 ----------
+        stage = '70';
+        console.log('\n--- stage 70：翻页认速度 / 边界橡皮筋 / 减弱动效 / 跨天重画 ---');
+        {
+            const src70 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const css70 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('源码：有松手速度采样（releaseSpeed）和惯性投影（projectPx）',
+                src70.indexOf('function releaseSpeed()') > 0 && src70.indexOf('function projectPx(v)') > 0);
+            ok('源码：翻页判定从「只看位移」改成「位移 + 惯性投影」',
+                src70.indexOf('const projected = dx + projectPx(v);') > 0 &&
+                src70.indexOf('endFlip(dx, Math.abs(projected) > width * 0.35, v)') > 0);
+            // 数值：屏宽 390 时，快甩 100px（1px/ms）应当翻页；慢拖 100px 不该翻
+            {
+                const d = 0.998, proj = (v) => ((v * 1000) / 1000) * d / (1 - d);
+                const W = 390, threshold = W * 0.35;
+                const flick = 100 + proj(1);      // 轻甩：100px + 约 499px 投影
+                const slow = 100 + proj(0);       // 慢拖：没有速度
+                ok('实测公式：轻甩 100px（1000px/s）落点 ' + Math.round(flick) + 'px > 阈值 ' + Math.round(threshold) + ' → 翻页',
+                    flick > threshold, Math.round(flick));
+                ok('实测公式：慢拖 100px 没有惯性 → 不翻页（不会变得「一碰就翻」）',
+                    slow < threshold, Math.round(slow));
+            }
+            ok('源码：到边界走阻尼跟手（rubberband），不再硬停',
+                src70.indexOf('function rubberband(over, dim, constant = 0.55)') > 0 &&
+                src70.indexOf("if (!beginFlip(dx)) beginEdge(dx)") > 0 &&
+                src70.indexOf("curView.style.transform = 'translateX(' + rubberband(over, width) + 'px)'") > 0);
+            ok('源码：翻页收尾不锁输入（吞 click 的窗口从 400ms 收到 120ms，下次触摸就清掉）',
+                src70.indexOf('setTimeout(() => { swiped = false; }, 120)') > 0 &&
+                src70.indexOf('setTimeout(() => { swiped = false; }, 400)') < 0 &&
+                src70.indexOf('settleNow();') > 0);
+            ok('CSS：弹窗/toast 不再用过冲曲线（0.34,1.56 已清零）',
+                css70.indexOf('cubic-bezier(0.34, 1.56') < 0 &&
+                css70.indexOf('cubic-bezier(0.32, 0.72, 0, 1)') > 0);
+            ok('CSS：新增「减弱动态效果」支持（.modal/.toast 动画、键盘缩放都收掉）',
+                css70.indexOf('@media (prefers-reduced-motion: reduce)') > 0 &&
+                /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,400}\.modal \{ animation: none !important; \}/.test(css70));
+            ok('源码：翻页动画会读 prefers-reduced-motion（开了就直接落地，不做 220ms 滑动）',
+                src70.indexOf("window.matchMedia('(prefers-reduced-motion: reduce)').matches") > 0 &&
+                src70.indexOf('const instant = reduceMotion();') > 0);
+
+            // 跨天重画：把「上次画的是哪天」拨回 2000 年，看它会不会自己重画
+            const dr = ev(`(function(){
+                var origR = window.renderView, origS = window.updateSidebarSummary;
+                var rc = 0, sc = 0;
+                window.renderView = function(){ rc++; };
+                window.updateSidebarSummary = function(){ sc++; };
+                // 前面的用例可能留着某个弹窗没关，先统一收起来，测完再还原
+                var overlays = [].slice.call(document.querySelectorAll('.modal-overlay'));
+                var wasHidden = overlays.map(function(el){ return el.classList.contains('hidden'); });
+                overlays.forEach(function(el){ el.classList.add('hidden'); });
+                var today = _ymd(Date.now());
+                var out = {};
+                __renderedDay = today;
+                checkDayRollover();
+                out.sameDay = rc;
+                __renderedDay = '2000-01-01';
+                checkDayRollover();
+                out.afterRoll = rc;
+                out.dayNow = __renderedDay;
+                out.today = today;
+                __renderedDay = '2000-01-01';
+                var m = document.getElementById('transactionModal');
+                m.classList.remove('hidden');
+                checkDayRollover();
+                out.withModal = rc;
+                out.stillOld = __renderedDay;
+                m.classList.add('hidden');
+                checkDayRollover();
+                out.afterClose = rc;
+                out.summaryCalls = sc;
+                overlays.forEach(function(el, i){ el.classList.toggle('hidden', wasHidden[i]); });
+                window.renderView = origR; window.updateSidebarSummary = origS;
+                __renderedDay = today;
+                return JSON.stringify(out);
+            })()`);
+            const d70 = JSON.parse(dr || '{}');
+            ok('跨天：同一天不重画（不会每分钟白刷一次）', d70.sameDay === 0, dr);
+            ok('跨天：日期变了自动重画当前页，并记住新日期',
+                d70.afterRoll === 1 && d70.dayNow === d70.today, dr);
+            ok('跨天：正开着弹窗先不打断，也不更新记忆（等关掉再补）',
+                d70.withModal === 1 && d70.stillOld === '2000-01-01', dr);
+            ok('跨天：弹窗关掉后补一次重画', d70.afterClose === 2, dr);
+            ok('源码：每分钟查一次 + 切回前台也查（手机后台回来能立刻纠正）',
+                src70.indexOf('setInterval(checkDayRollover, 60000)') > 0 &&
+                /visibilitychange[\s\S]{0,120}checkDayRollover\(\)/.test(src70));
         }
 
 
