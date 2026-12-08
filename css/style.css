@@ -6605,6 +6605,7 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 #reviewModal .review-ym .ym-anchor-btn #reviewPeriodLabel { font-weight: 600; }
 
 /* ===== v1.41.82：尊重系统的「减弱动态效果」，并去掉弹窗/tooltip 的过冲 ===== */
+/* ---- 同一版：v1.41.83 补齐漏掉的 5 个动画（原来只收了 modal/toast） ---- */
 /* ① 过冲曲线（cubic-bezier 的 y1 = 1.56）已经换成不过冲的 (0.32,0.72,0,1)，
       入场缩放也从 0.9 收到 0.96 —— 过冲只该给「带着速度甩出去」的东西，
       弹窗/提示条是自己出现的，冲过头再缩回来读起来就是廉价。 */
@@ -6622,4 +6623,12 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
     /* 翻页/切页：JS 那边也会把时长按 0 处理，这里兜一道底 */
     .page-flip-layer { transition: none !important; }
     .view { transition: none !important; }
+    /* v1.41.83：补齐漏掉的 5 个。位移类直接取消（底部菜单、右键菜单、遮罩缩放），
+       反馈类保留颜色/透明度的变化，只去掉会动的那一层。 */
+    .action-sheet { animation: none !important; transform: none !important; opacity: 1 !important; }
+    .modal-overlay { animation: none !important; }
+    html.mac-app #catActionSheet > .action-sheet,
+    html.mac-app #pmActionSheet > .action-sheet { animation: none !important; transform: none !important; }
+    .rs-flash { animation: none !important; }
+    #bootLoading .spinner { animation: none !important; }
 }

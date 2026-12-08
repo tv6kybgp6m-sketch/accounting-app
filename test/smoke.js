@@ -4008,6 +4008,66 @@ async function run() {
         }
 
 
+        // ---------- 71) v1.41.83：记一笔默认归本人 + 减弱动效补齐 ----------
+        stage = '71';
+        console.log('\n--- stage 71：记一笔默认本人 / 减弱动效补齐 ---');
+        {
+            const src71 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const css71 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('源码：新增账默认本人，不再跟随当前筛选成员',
+                src71.indexOf("state.balanceMembers.includes('本人') ? '本人' : state.balanceMembers[0]") > 0 &&
+                src71.indexOf("state.balanceOwner !== 'all' && state.balanceMembers.includes(state.balanceOwner) ? state.balanceOwner") < 0);
+
+            // 实测：筛选切到家人，新增账仍默认本人；编辑旧账仍回填原成员
+            const d71 = ev(`(function(){
+                var out = {};
+                var _mem = state.balanceMembers.slice();
+                var _owner = state.balanceOwner;
+                state.balanceMembers = ['本人','家人'];
+                state.balanceOwner = '家人';
+                openTransactionModal();
+                out.newDefault = document.getElementById('memberInput').value;
+                closeTransactionModal();
+                state.balanceOwner = 'all';
+                openTransactionModal();
+                out.allDefault = document.getElementById('memberInput').value;
+                closeTransactionModal();
+                state.balanceOwner = _owner;
+                // 编辑旧账：原始成员是家人，必须回填家人
+                state.transactions.push({ id:'__test_edit_71', type:'expense', amount:10, date:'2026-11-01',
+                    member:'家人', categoryId:'e_food', paymentMethod:'微信', note:'', createdAt:1, updatedAt:1 });
+                openTransactionModal('__test_edit_71');
+                out.editValue = document.getElementById('memberInput').value;
+                closeTransactionModal();
+                state.transactions = state.transactions.filter(function(t){ return t.id !== '__test_edit_71'; });
+                // 本人被改名删掉时回退首位成员
+                state.balanceMembers = ['我','家人'];
+                openTransactionModal();
+                out.noBenren = document.getElementById('memberInput').value;
+                closeTransactionModal();
+                state.balanceMembers = _mem;
+                return JSON.stringify(out);
+            })()`);
+            const j71 = JSON.parse(d71 || '{}');
+            ok('实测：筛选停在家人时，新增账仍默认本人', j71.newDefault === '本人', d71);
+            ok('实测：全家视图下新增账也默认本人', j71.allDefault === '本人', d71);
+            ok('实测：编辑旧账仍回填它原来的成员（家人）', j71.editValue === '家人', d71);
+            ok('实测：本人被改名删掉时回退首位成员，不会空白', j71.noBenren === '我', d71);
+
+            // 减弱动效：8 个动画里原来只收了 modalIn/toastIn，这里补齐其余 5 个
+            const rmBlock = css71.slice(css71.indexOf('@media (prefers-reduced-motion: reduce)'));
+            ok('CSS：底部操作面板的滑入动画已收掉', /\.action-sheet\s*\{[^}]*animation: none/.test(rmBlock));
+            ok('CSS：弹窗遮罩的淡入动画已收掉', /\.modal-overlay\s*\{[^}]*animation: none/.test(rmBlock));
+            ok('CSS：Mac 右键菜单的弹出动画已收掉',
+                /#catActionSheet\s*>\s*\.action-sheet[\s\S]{0,200}animation: none/.test(rmBlock) &&
+                /#pmActionSheet\s*>\s*\.action-sheet[\s\S]{0,200}animation: none/.test(rmBlock));
+            ok('CSS：保存成功闪烁已收掉', /\.rs-flash\s*\{[^}]*animation: none/.test(rmBlock));
+            ok('CSS：启动转圈已收掉', /#bootLoading \.spinner\s*\{[^}]*animation: none/.test(rmBlock));
+            ok('源码：8 个动画全部有归属（减弱动效块覆盖 5 个 + 原有 2 个 + bootspin）',
+                (css71.match(/@keyframes /g) || []).length === 8);
+        }
+
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

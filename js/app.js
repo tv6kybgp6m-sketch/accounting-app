@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.82';
+const APP_VERSION = '1.41.83';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -5172,11 +5172,15 @@ function openTransactionModal(id) {
     // Render category picker
     renderCategoryPicker();
 
-    // 归属成员选择器：编辑时回填该笔原成员；新增时默认归当前筛选成员（全家视图则首要成员）
+    // 归属成员选择器：编辑时回填该笔原成员；新增时固定默认「本人」。
+    // v1.41.83：以前新增跟着资产负债页的筛选成员走（全家视图才回退首位成员），
+    // 结果昨天在资产页切到「家人」，今天打开记账就默认记到家人名下 —— 每天记的绝大多数是本人，
+    // 跟着筛选走只会制造「怎么不是本人」的困惑。要给家人记，打开后手动选一下是一秒的事。
+    // 「本人」被改名/删掉时回退首位成员（renderMemberSelector 里还有一道兜底）。
     {
         const ed = id ? state.transactions.find(x => x.id === id) : null;
         const def = ed ? (ed.member || state.balanceMembers[0])
-                       : (state.balanceOwner !== 'all' && state.balanceMembers.includes(state.balanceOwner) ? state.balanceOwner : state.balanceMembers[0]);
+                       : (state.balanceMembers.includes('本人') ? '本人' : state.balanceMembers[0]);
         renderMemberSelector(def);
     }
 
@@ -5600,7 +5604,7 @@ function updatePaymentIconBadge() {
 }
 
 // 交易归属成员选择器：只有家庭有多个成员时才显示，单人家庭保持极简（不显示）。
-// def 为默认选中成员；多成员时记一笔默认归到「当前筛选的成员」，全家视图则归首要成员。
+// def 为默认选中成员；新增的账固定归「本人」，编辑旧账回填原成员（见 openTransactionModal）。
 function renderMemberSelector(def) {
     const group = document.getElementById('memberFormGroup');
     const sel = document.getElementById('memberInput');
