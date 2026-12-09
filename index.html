@@ -533,6 +533,9 @@
 
                 <!-- Investment Returns View -->
                 <section class="view" id="view-returns">
+                    <!-- v1.41.85：时间选择 + 成员栏整体吸顶。往下翻卡片/图表时随时能切时间和成员，
+                         不用每次滚回顶部。只包这两块，三张卡和下面内容照常滚。 -->
+                    <div class="ret-sticky-head">
                     <div class="view-header">
                         <h1>投资收益</h1>
                         <div class="report-controls">
@@ -561,6 +564,7 @@
                         </div>
                     </div>
                     <div class="bal-member-bar" id="retMemberBar"></div>
+                    </div>
                     <div class="report-summary ret-sum" id="retSummary"></div>
                     <div class="ret-scope" id="retScope"></div>
                     <div class="ret-check hidden" id="retCheckWarn"></div>
@@ -1532,7 +1536,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.84').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.85').catch(() => {});
             });
         }
     </script>

@@ -4162,6 +4162,46 @@ async function run() {
         }
 
 
+        // ---------- 73) v1.41.85：收益页时间选择 + 成员栏吸顶 ----------
+        stage = '73';
+        console.log('\n--- stage 73：收益页顶部吸顶 ---');
+        {
+            const src73 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html73 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css73 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            ok('HTML：收益页时间栏与成员栏被包进吸顶容器，卡片在外',
+                src73.indexOf('APP_VERSION') > 0 &&
+                html73.indexOf('<div class="ret-sticky-head">') > 0 &&
+                html73.indexOf('id="retMemberBar"></div>\n                    </div>\n                    <div class="report-summary ret-sum"') > 0);
+
+            // 实测 DOM：wrapper 只含 view-header + 成员栏，不含卡片
+            const wrap73 = ev(`(function(){
+                var w = document.querySelector('#view-returns .ret-sticky-head');
+                if (!w) return JSON.stringify({ok:false});
+                return JSON.stringify({
+                    ok: true,
+                    header: !!w.querySelector('.view-header'),
+                    member: !!w.querySelector('#retMemberBar'),
+                    card: !!w.querySelector('#retSummary'),
+                    parent: w.parentElement.id
+                });
+            })()`);
+            const wp = JSON.parse(wrap73 || '{}');
+            ok('实测：吸顶容器含时间栏和成员栏、不含卡片，挂在收益页下',
+                wp.ok && wp.header && wp.member && !wp.card && wp.parent === 'view-returns', wrap73);
+
+            ok('CSS：sticky top:0 且层级高于卡片、低于弹窗轮盘',
+                /#view-returns \.ret-sticky-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 20;/.test(css73));
+            ok('CSS：用负 margin 抵消 .view 的 padding，吸顶时背景铺满',
+                /#view-returns \.ret-sticky-head \{[^}]*margin: -24px -28px 0;[^}]*padding: 24px 28px 0;/.test(css73));
+            ok('CSS：手机端按 .view 的 8px 6px padding 重算',
+                /@media \(max-width: 640px\) \{[\s\S]*#view-returns \.ret-sticky-head \{[^}]*margin: -8px -6px 0;[^}]*padding: 8px 6px 0;/.test(css73));
+            ok('CSS：吸顶条有不透明背景和下边线（滚动内容不透上来）',
+                /#view-returns \.ret-sticky-head \{[^}]*background: var\(--bg-content\);[^}]*border-bottom/.test(css73));
+        }
+
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

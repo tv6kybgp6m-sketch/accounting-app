@@ -6637,3 +6637,24 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
     .rs-flash { animation: none !important; }
     #bootLoading .spinner { animation: none !important; }
 }
+
+/* ===== v1.41.85：投资收益页「时间选择 + 成员栏」整体吸顶 ===== */
+/* 往下翻卡片/图表时随时能切时间和成员，不用每次滚回顶部。
+   只包这两块，三张卡和下面的内容照常滚。
+   负 margin 抵消 .view 的 padding：吸顶时背景铺满整条，不留一道透出内容的缝。 */
+#view-returns .ret-sticky-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;                       /* 高于卡片，低于轮盘(1200)/弹窗(1000) */
+    background: var(--bg-content);
+    margin: -24px -28px 0;
+    padding: 24px 28px 0;
+    border-bottom: 0.5px solid var(--border);
+}
+/* 手机上 .view 的 padding 是 8px 6px，按同一尺寸重算 */
+@media (max-width: 640px) {
+    #view-returns .ret-sticky-head {
+        margin: -8px -6px 0;
+        padding: 8px 6px 0;
+    }
+}
