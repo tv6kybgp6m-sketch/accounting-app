@@ -4857,7 +4857,12 @@ table.bill-stats {
 
 
 /* ---- 投资收益顶部：一张卡里"金额 + 同一区间的收益率" ---- */
-.ret-sum { margin-bottom: 10px; }
+/* v1.41.84：收益页合并成 3 张卡（原来 4 张留一个空格不好看），栅格跟着改成 3 列 */
+.ret-sum { margin-bottom: 10px; grid-template-columns: repeat(3, 1fr); }
+/* 上面这条写在媒体查询之后，会把手机的 2 列盖掉 —— 这里按同一版本再收回来 */
+@media (max-width: 900px) {
+    .ret-sum { grid-template-columns: repeat(2, 1fr); }
+}
 .ret-sum-card { gap: 4px; }
 .ret-card-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .rcr-v { font-size: 15px; font-weight: 700; color: var(--text-primary); white-space: nowrap; }

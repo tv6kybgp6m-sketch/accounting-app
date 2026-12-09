@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.83';
+const APP_VERSION = '1.41.84';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15625,9 +15625,10 @@ function setReturnChartType(t) {
 }
 
 function setReturnMetric(m) {
-    state.returnMetric = m === 'rate' ? 'rate' : 'amount';
-    // 切到收益率时饼图无意义，退回柱状
-    if (state.returnMetric === 'rate' && state.returnChartType === 'pie') state.returnChartType = 'bar';
+    // v1.41.84：累计金额 / 累计收益率也进主图，四个模式都归一到 white-list
+    state.returnMetric = ['amount', 'rate', 'cumAmount', 'cumRate'].indexOf(m) >= 0 ? m : 'amount';
+    // 收益率（单月或累计）没有"构成占比"可言，饼图无意义，退回柱状
+    if (state.returnMetric !== 'amount' && state.returnChartType === 'pie') state.returnChartType = 'bar';
     document.querySelectorAll('#retMetric [data-ret-metric]').forEach(b =>
         b.classList.toggle('active', b.dataset.retMetric === state.returnMetric));
     document.querySelectorAll('#view-returns [data-ret-chart]').forEach(b =>
@@ -15934,20 +15935,24 @@ function renderReturnSummary(info) {
         amountId: 'retMonthAmount', rateId: 'retMonthRate', hintId: 'retMonthHint', hint: monthHint,
     };
 
-    // 第二张固定给"投资以来年化复合收益率"：它本来就是跨区间的指标，
-    // 不随月报/年报/总切换，所以放在哪个档位都是同一个数。
-    // （上月 / 上年的对比没丢 —— 下面的日历格和月度表里每个月都在。）
+    // v1.41.84：「投资以来年化」和「累计收益」合成一张 —— 两张卡原本都在说"投资以来"，
+    // 一个是年化、一个是累计额+累计率，拆开摆看着像三件事实则一件事。合并后：
+    // 大字 = 累计赚了多少（金额），旁边 = 累计收益率，小字 = 折合年化。
+    // 年化仍不随月报/年报/总切换（它本来就是跨区间的指标）。
     const cumAll = portfolioCumulative(monthsAll);
     const annual = (cumAll.cumulative !== null && cumAll.months > 0 && 1 + cumAll.cumulative > 0)
         ? Math.pow(1 + cumAll.cumulative, 12 / cumAll.months) - 1 : null;
-    const annualCard = {
-        label: '投资以来年化',
-        big: pctText(annual), bigCls: rateClsOf(annual),
-        sub: cumAll.cumulative === null ? '还算不出' : '累计 ' + pctText(cumAll.cumulative),
+    const totalCard = {
+        label: '累计收益',
+        big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—',
+        bigCls: rateClsOf(sumOf(monthsAll)),
+        sub: cumAll.cumulative === null ? '还算不出' : pctText(cumAll.cumulative),
         subCls: rateClsOf(cumAll.cumulative),
-        amountId: 'retAnnualAmount', rateId: 'retAnnualSub', hintId: 'retAnnualHint',
-        hint: cumAll.months >= 12 ? `按 ${cumAll.months} 个月复合折算`
-            : (cumAll.months ? `只有 ${cumAll.months} 个月样本，折算出来波动大，先看趋势` : '记录满一个月后才能折算'),
+        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
+        hint: cumAll.cumulative === null
+            ? (monthsAll.length ? '本金未知的月份跳过了，算不出累计率' : '还没有收益记录')
+            : (cumAll.months >= 12 ? `年化 ${pctText(annual)} · 共 ${cumAll.months} 个月有记录`
+                : (cumAll.months ? `年化 ${pctText(annual)} · 只有 ${cumAll.months} 个月，折算波动大` : '还没有收益记录')),
     };
 
     const yMonths = monthsOf(viewYear);
@@ -15971,15 +15976,9 @@ function renderReturnSummary(info) {
             : '还没有收益记录',
     };
 
-    const totalCard = {
-        label: '累计收益', amount: sumOf(monthsAll), rate: cumAll.cumulative,
-        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
-        hint: monthsAll.length ? `共 ${monthsAll.length} 个月有记录` : '还没有收益记录',
-    };
-
-    const slots = info.period === 'year' ? [yearCard, annualCard, avgCard, totalCard]
-        : info.period === 'all' ? [avgCard, annualCard, yearCard, totalCard]
-            : [monthCard, annualCard, yearCard, totalCard];
+    const slots = info.period === 'year' ? [yearCard, avgCard, totalCard]
+        : info.period === 'all' ? [avgCard, yearCard, totalCard]
+            : [monthCard, yearCard, totalCard];
 
     // 卡上不再写"XX收益率"：百分数跟在金额后面一眼就懂，省下来的一行留给小字说明
     box.innerHTML = slots.map(c => {
@@ -16101,9 +16100,9 @@ function returnHideEmpty() {
 function renderReturnChart() {
     const info = returnPeriodInfo();
     const chartType = state.returnChartType;
-    // 收益率没有"构成占比"可言，饼图在这个模式下直接收起
+    // 收益率 / 累计额 / 累计率都没有"单期构成占比"可言，饼图在这三个模式下收起
     const pieBtn = document.querySelector('#view-returns [data-ret-chart="pie"]');
-    if (pieBtn) pieBtn.classList.toggle('hidden', state.returnMetric === 'rate');
+    if (pieBtn) pieBtn.classList.toggle('hidden', state.returnMetric !== 'amount');
 
     if (!returnMonths().length) {
         returnShowEmpty('还没有记录过收益，点右上角「记月度盘点」开始');
@@ -16125,12 +16124,27 @@ function renderReturnTrend(ctx, chartType) {
     if (typeof Chart === 'undefined') { loadChartLib().then(() => renderReturnTrend(ctx, chartType)).catch(() => {}); return; }
     if (charts.returns) { charts.returns.destroy(); charts.returns = null; }
     const buckets = returnTrendBuckets();
-    const rate = state.returnMetric === 'rate';
-    // 收益率：单月直接取该月的率；跨年汇总用逐月连乘，不能相加
+    const metric = state.returnMetric;
+    const rate = metric === 'rate' || metric === 'cumRate';
+    const cumulative = metric === 'cumAmount' || metric === 'cumRate';
+    const metricName = metric === 'cumAmount' ? '累计金额' : metric === 'cumRate' ? '累计收益率' : rate ? '收益率' : '收益';
+    // v1.41.84 累计口径：从最早那个月起，金额逐桶相加、收益率逐月连乘（和顶部累计卡同一套）。
+    // 本金未知的月份跳过，不当 0%，否则会把累计率拖成假的。
+    let accAmount = 0, accRate = 1, rateMonths = 0;
     const values = buckets.map(b => {
-        if (!rate) return Math.round(returnSummary(b.months).total * 100) / 100;
-        if (b.months.length === 1) return portfolioMonthStats(b.months[0]).rate;
-        return portfolioCumulative(b.months).cumulative;
+        const bucketAmount = returnSummary(b.months).total;
+        if (!cumulative) {
+            if (!rate) return Math.round(bucketAmount * 100) / 100;
+            if (b.months.length === 1) return portfolioMonthStats(b.months[0]).rate;
+            return portfolioCumulative(b.months).cumulative;
+        }
+        accAmount += bucketAmount;
+        b.months.forEach(m => {
+            const st = portfolioMonthStats(m);
+            if (st.rate !== null && isFinite(st.rate)) { accRate *= (1 + st.rate); rateMonths += 1; }
+        });
+        if (metric === 'cumAmount') return Math.round(accAmount * 100) / 100;
+        return rateMonths > 0 ? accRate - 1 : null;
     });
     // 百分比数值（null = 本金未知，留空不画）
     const plotted = values.map(v => (v === null || v === undefined) ? null : (rate ? Math.round(v * 10000) / 100 : v));
@@ -16149,7 +16163,7 @@ function renderReturnTrend(ctx, chartType) {
         data: {
             labels: buckets.map(b => b.label),
             datasets: [{
-                label: rate ? '收益率' : '收益',
+                label: metricName,
                 data: plotted,
                 borderColor: '#ff3b30',
                 backgroundColor: chartType === 'line' ? 'rgba(255,59,48,0.12)' : accent,
@@ -16169,8 +16183,8 @@ function renderReturnTrend(ctx, chartType) {
             if (!e0) return '';
             if (e0.raw === null || e0.raw === undefined) return `${e0.label}  本金未知，算不出收益率`;
             return rate
-                ? `${e0.label}  收益率 ${e0.raw.toFixed(2)}%`
-                : `${e0.label}  收益 ${maskMoney(e0.raw)}`;
+                ? `${e0.label}  ${metricName} ${e0.raw.toFixed(2)}%`
+                : `${e0.label}  ${metricName} ${maskMoney(e0.raw)}`;
         })],
         options: {
             ...chartReadOptions(),
@@ -16190,7 +16204,7 @@ function renderReturnTrend(ctx, chartType) {
                 legend: { display: false },
                 tooltip: { callbacks: { label: (c) => c.raw === null || c.raw === undefined
                     ? '本金未知，算不出收益率'
-                    : (rate ? `收益率: ${c.raw.toFixed(2)}%` : `收益: ${maskMoney(c.raw)}`) } },
+                    : (rate ? `${metricName}: ${c.raw.toFixed(2)}%` : `${metricName}: ${maskMoney(c.raw)}`) } },
             },
             scales: {
                 x: {

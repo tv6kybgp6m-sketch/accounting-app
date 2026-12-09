@@ -592,6 +592,8 @@
                             <div class="drill-toggle" id="retMetric">
                                 <button class="gran-btn active" data-ret-metric="amount">收益额</button>
                                 <button class="gran-btn" data-ret-metric="rate">收益率</button>
+                                <button class="gran-btn" data-ret-metric="cumAmount" title="从第一笔开始，把每月收益一路累加">累计金额</button>
+                                <button class="gran-btn" data-ret-metric="cumRate" title="从第一笔开始，逐月连乘的累计收益率">累计收益率</button>
                             </div>
                         </div>
                         <div class="chart-container tall">
@@ -1530,7 +1532,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.83').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.84').catch(() => {});
             });
         }
     </script>

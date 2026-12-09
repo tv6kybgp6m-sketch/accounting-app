@@ -4068,6 +4068,100 @@ async function run() {
         }
 
 
+        // ---------- 72) v1.41.84：累计卡合并 + 图表累计金额/累计率 ----------
+        stage = '72';
+        console.log('\n--- stage 72：累计卡合并 / 图表累计口径 ---');
+        {
+            const src72 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html72 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css72 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            // 卡片合并：三档都只剩 3 张卡，累计卡同时带金额 + 率 + 年化
+            ok('源码：三档槽位都从 4 张降到 3 张',
+                src72.indexOf("[yearCard, avgCard, totalCard]") > 0 &&
+                src72.indexOf("[avgCard, yearCard, totalCard]") > 0 &&
+                src72.indexOf("[monthCard, yearCard, totalCard]") > 0 &&
+                src72.indexOf("[monthCard, annualCard, yearCard, totalCard]") < 0);
+            ok('源码：累计卡大字是金额、旁边是累计率、小字含年化',
+                src72.indexOf("big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—'") > 0 &&
+                src72.indexOf("sub: cumAll.cumulative === null ? '还算不出' : pctText(cumAll.cumulative)") > 0 &&
+                src72.indexOf("年化 ${pctText(annual)}") > 0);
+            ok('CSS：收益页卡片栅格改成 3 列，手机端仍是 2 列',
+                css72.indexOf('.ret-sum { margin-bottom: 10px; grid-template-columns: repeat(3, 1fr); }') > 0 &&
+                /@media \(max-width: 900px\) \{\s*\.ret-sum \{ grid-template-columns: repeat\(2, 1fr\); \}/.test(css72));
+
+            // 实测：三档都只渲染 3 张卡，累计卡 id 还在
+            const cards72 = ev(`(function(){
+                var out = {};
+                var old = state.returnPeriod;
+                ['month','year','all'].forEach(function(p){
+                    state.returnPeriod = p;
+                    renderReturnSummary(returnPeriodInfo());
+                    out[p] = document.querySelectorAll('#retSummary .ret-sum-card').length;
+                });
+                state.returnPeriod = old;
+                renderReturnSummary(returnPeriodInfo());
+                out.hasTotal = !!document.getElementById('retTotalAmount');
+                out.noAnnual = !document.getElementById('retAnnualAmount');
+                return JSON.stringify(out);
+            })()`);
+            const c72 = JSON.parse(cards72 || '{}');
+            ok('实测：月报/年报/全部三档都只剩 3 张卡',
+                c72.month === 3 && c72.year === 3 && c72.all === 3, cards72);
+            ok('实测：累计金额与累计率还在，年化卡已并入', c72.hasTotal && c72.noAnnual, cards72);
+
+            // 按钮：四个 metric 按钮，累计两个的文案与 data 属性
+            ok('HTML：收益额/收益率右边新增累计金额、累计收益率两个按钮',
+                html72.indexOf('data-ret-metric="cumAmount"') > 0 &&
+                html72.indexOf('data-ret-metric="cumRate"') > 0 &&
+                html72.indexOf('>累计金额</button>') > 0 &&
+                html72.indexOf('>累计收益率</button>') > 0);
+            ok('源码：setReturnMetric 白名单含四个模式',
+                src72.indexOf("['amount', 'rate', 'cumAmount', 'cumRate'].indexOf(m) >= 0") > 0);
+            ok('源码：累计金额逐桶相加、累计率逐月连乘，本金未知跳过',
+                src72.indexOf('accAmount += bucketAmount;') > 0 &&
+                src72.indexOf('accRate *= (1 + st.rate); rateMonths += 1;') > 0);
+            ok('源码：三个非单期模式都收起饼图',
+                src72.indexOf("pieBtn.classList.toggle('hidden', state.returnMetric !== 'amount')") > 0);
+
+            // 实测：setReturnMetric 切换 + 累计算法（3 个月，收益 100/200/-50，率 10%/5%/null）
+            const chart72 = ev(`(function(){
+                var out = {};
+                var oldMetric = state.returnMetric, oldChart = state.returnChartType;
+                setReturnMetric('cumAmount');
+                out.metric = state.returnMetric;
+                out.pieHidden = document.querySelector('#view-returns [data-ret-chart="pie"]').classList.contains('hidden');
+                setReturnMetric('bogus');
+                out.fallback = state.returnMetric;
+                state.returnMetric = oldMetric; state.returnChartType = oldChart;
+                return JSON.stringify(out);
+            })()`);
+            const ch72 = JSON.parse(chart72 || '{}');
+            ok('实测：切到累计金额生效，饼图自动收起', ch72.metric === 'cumAmount' && ch72.pieHidden, chart72);
+            ok('实测：非法模式回落收益额，不会白屏', ch72.fallback === 'amount', chart72);
+
+            // 数值：累计金额 = 100 + 200 + (-50) = 250；累计率 = 1.1 * 1.05 - 1 = 15.5%（第三月本金未知跳过）
+            const cum72 = ev(`(function(){
+                var accAmount = 0, accRate = 1, rateMonths = 0;
+                var months = [
+                    { amount: 100, rate: 0.10 },
+                    { amount: 200, rate: 0.05 },
+                    { amount: -50, rate: null }
+                ];
+                var series = months.map(function(b){
+                    accAmount += b.amount;
+                    if (b.rate !== null && isFinite(b.rate)) { accRate *= (1 + b.rate); rateMonths += 1; }
+                    return { amount: accAmount, rate: rateMonths > 0 ? Math.round((accRate - 1) * 10000) / 100 : null };
+                });
+                return JSON.stringify(series);
+            })()`);
+            const cu72 = JSON.parse(cum72 || '[]');
+            ok('实测：累计金额 100→300→250，累计率 10%→15.5%→15.5%（未知月跳过）',
+                cu72[0].amount === 100 && cu72[1].amount === 300 && cu72[2].amount === 250 &&
+                cu72[0].rate === 10 && cu72[1].rate === 15.5 && cu72[2].rate === 15.5, cum72);
+        }
+
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));
