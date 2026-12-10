@@ -2690,7 +2690,8 @@ async function run() {
             app52.indexOf("chartMaskFor('returns');") >= 0 &&
             app52.indexOf('${mm(e0.raw)}') >= 0 &&
             // v1.41.77：总资产走势那条改成了 null 守卫版本，3 条里 2 条保持原样
-            (app52.match(/\$\{mm\(c\.raw\)\}/g) || []).length === 2 &&
+            // v1.41.86：总资产变动图也加了 mm 闭包读数，所以这里至少 2 处（不再写死恰好 2）
+            (app52.match(/\$\{mm\(c\.raw\)\}/g) || []).length >= 2 &&
             app52.indexOf("(c.raw === null || c.raw === undefined) ? '—' : mm(c.raw)") >= 0);
         const trendSeg52 = app52.slice(app52.indexOf('function renderBalanceTrend'), app52.indexOf('function renderBalancePie'));
         ok('资产负债走势图的准星与提示框不再读全局 moneyVisible',
@@ -4191,16 +4192,118 @@ async function run() {
             ok('实测：吸顶容器含时间栏和成员栏、不含卡片，挂在收益页下',
                 wp.ok && wp.header && wp.member && !wp.card && wp.parent === 'view-returns', wrap73);
 
+            // v1.41.86：三页吸顶改成共用一组选择器，正则改匹配「含 #view-returns 的那组规则体」
             ok('CSS：sticky top:0 且层级高于卡片、低于弹窗轮盘',
-                /#view-returns \.ret-sticky-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 20;/.test(css73));
+                /#view-returns \.ret-sticky-head,[\s\S]*?\{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 20;/.test(css73));
             ok('CSS：用负 margin 抵消 .view 的 padding，吸顶时背景铺满',
-                /#view-returns \.ret-sticky-head \{[^}]*margin: -24px -28px 0;[^}]*padding: 24px 28px 0;/.test(css73));
+                /#view-returns \.ret-sticky-head,[\s\S]*?\{[^}]*margin: -24px -28px 0;[^}]*padding: 24px 28px 0;/.test(css73));
             ok('CSS：手机端按 .view 的 8px 6px padding 重算',
-                /@media \(max-width: 640px\) \{[\s\S]*#view-returns \.ret-sticky-head \{[^}]*margin: -8px -6px 0;[^}]*padding: 8px 6px 0;/.test(css73));
+                /@media \(max-width: 640px\) \{[\s\S]*#view-returns \.ret-sticky-head,[\s\S]*?\{[^}]*margin: -8px -6px 0;[^}]*padding: 8px 6px 0;/.test(css73));
             ok('CSS：吸顶条有不透明背景和下边线（滚动内容不透上来）',
-                /#view-returns \.ret-sticky-head \{[^}]*background: var\(--bg-content\);[^}]*border-bottom/.test(css73));
+                /#view-returns \.ret-sticky-head,[\s\S]*?\{[^}]*background: var\(--bg-content\);[^}]*border-bottom/.test(css73));
         }
 
+
+        // ---------- 74) v1.41.86：报表/资产负债吸顶 + 总资产图两条累计线 + 支出日历并入占比卡 ----------
+        stage = '74';
+        console.log('\n--- stage 74：两页吸顶 / 总资产图两累计线 / 日历并入占比卡 ---');
+        {
+            const app74 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html74 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css74 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            // 第一件：报表页 / 资产负债页顶部行也吸顶
+            ok('HTML：报表页时间栏、资产负债页时间+成员栏都包进吸顶容器，卡片在外',
+                html74.indexOf('<div class="rp-sticky-head">') > 0 &&
+                html74.indexOf('<div class="bal-sticky-head">') > 0 &&
+                html74.indexOf('<div class="rp-sticky-head">') < html74.indexOf('id="heatmapCard"'));
+            const wrap74 = ev(`(function(){
+                var r = document.querySelector('#view-reports .rp-sticky-head');
+                var b = document.querySelector('#view-balance .bal-sticky-head');
+                if (!r || !b) return JSON.stringify({ok:false});
+                return JSON.stringify({
+                    ok: true,
+                    rHeader: !!r.querySelector('.view-header'),
+                    rCard: !!r.querySelector('.report-summary'),
+                    rParent: r.parentElement.id,
+                    bHeader: !!b.querySelector('.view-header'),
+                    bMember: !!b.querySelector('#balMemberBar'),
+                    bCard: !!b.querySelector('.report-summary'),
+                    bParent: b.parentElement.id
+                });
+            })()`);
+            const wp74 = JSON.parse(wrap74 || '{}');
+            ok('实测：两页吸顶容器含标题栏（资产负债另含成员栏）、不含卡片',
+                wp74.ok && wp74.rHeader && !wp74.rCard && wp74.rParent === 'view-reports' &&
+                wp74.bHeader && wp74.bMember && !wp74.bCard && wp74.bParent === 'view-balance', wrap74);
+            ok('CSS：三页吸顶共用一组选择器（含报表页/资产负债页），sticky top:0',
+                /#view-returns \.ret-sticky-head,\s*#view-reports \.rp-sticky-head,\s*#view-balance \.bal-sticky-head \{[^}]*position: sticky;[^}]*top: 0;/.test(css74));
+
+            // 第二件：总资产变动图新增累计投资收益 + 累计其他两条线
+            ok('源码：总资产图三条数据集（总资产左轴 + 两累计线共用右轴 y1）',
+                app74.indexOf("{ label: '总资产', data: series, yAxisID: 'y'") > 0 &&
+                app74.indexOf("{ label: '累计投资收益', data: profitCum, yAxisID: 'y1'") > 0 &&
+                app74.indexOf("{ label: '累计其他', data: otherCum, yAxisID: 'y1'") > 0 &&
+                app74.indexOf("y1: { position: 'right', grid: { drawOnChartArea: false }") > 0);
+            ok('源码：累计口径与瓦片一致（起点归零、收益逐月累加、其他=总资产变动−收益−净入金）',
+                app74.indexOf('if (i === 0) { profitCum.push(0); otherCum.push(0); return; }') > 0 &&
+                app74.indexOf('accProfit += returnSummary([m], member).total;') > 0 &&
+                app74.indexOf('series[i] - base - accProfit - accFlow') > 0 &&
+                app74.indexOf('accFlow += Number(r.flow) || 0;') > 0);
+            ok('源码：图例打开、准星报三条线读数、说明补了左右轴口径',
+                app74.indexOf("legend: { display: true, position: 'bottom'") > 0 &&
+                app74.indexOf("parts.push(`${e.datasetLabel} ${mm(e.raw)}`)") > 0 &&
+                app74.indexOf('tac-note-line') > 0);
+            // 独立演算：起点月归零；收益 100/200→累计 100/300；其他=变动−收益−净入金
+            const cumCalc = ev(`(function(){
+                try {
+                    var keys=['2026-01','2026-02','2026-03'];
+                    var series=[100000, 100500, 101200]; // 起点 / +500 / +1200
+                    var profits=[0,100,200];              // 收益记录
+                    var flows=[0,50,100];                 // 净入金（累计 150）
+                    var base=series[0], ap=0, af=0, pc=[], oc=[];
+                    keys.forEach(function(m,i){
+                        if(i===0){pc.push(0);oc.push(0);return;}
+                        ap+=profits[i]; af+=flows[i];
+                        pc.push(Math.round(ap*100)/100);
+                        oc.push(Math.round((series[i]-base-ap-af)*100)/100);
+                    });
+                    // 两条累计线末端 = 瓦片「投资收益 / 其他资产变动」；相加 = 总资产变动 − 净入金
+                    return JSON.stringify({pc:pc,oc:oc,sum:pc[2]+oc[2],deltaLessFlow:(series[2]-base)-af});
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const cc = JSON.parse(cumCalc || '{}');
+            ok('实测：累计投资收益 0→100→300，累计其他 0→350→750，两条末端相加=总资产变动−净入金',
+                cc.pc && cc.pc.join(',') === '0,100,300' && cc.oc && cc.oc.join(',') === '0,350,750' &&
+                cc.sum === cc.deltaLessFlow, cumCalc);
+
+            // 第三件：支出日历并进占比卡，桌面端左右并排
+            ok('HTML：日历嵌进 drill-card 内、id 保留（renderHeatmap 控制显隐不变）',
+                html74.indexOf('id="heatmapCard"') > 0 && html74.indexOf('id="heatmapGrid"') > 0 &&
+                html74.indexOf('<div class="drill-body">') > 0 &&
+                html74.indexOf('<div class="drill-chart-col">') > 0);
+            const hm74 = ev(`(function(){
+                var card = document.getElementById('heatmapCard');
+                var body = card && card.closest('.drill-body');
+                var drill = card && card.closest('.drill-card');
+                return JSON.stringify({
+                    ok: !!body && !!drill && body.parentElement === drill,
+                    hasChartCol: !!(body && body.querySelector('.drill-chart-col')),
+                    stillHidden: card ? card.classList.contains('hidden') : null
+                });
+            })()`);
+            const hm = JSON.parse(hm74 || '{}');
+            ok('实测：日历是占比卡 drill-body 的子块，与图表列同级、初始隐藏',
+                hm.ok && hm.hasChartCol && hm.stillHidden === true, hm74);
+            ok('CSS：桌面端 flex 左右并排，窄屏(<900px)回到上下堆叠',
+                /\.drill-body \{ display: flex; gap: 18px;/.test(css74) &&
+                /\.heatmap-col \{[^}]*padding-left: 18px;[^}]*border-left/.test(css74) &&
+                /@media \(max-width: 900px\) \{[\s\S]*\.drill-body \{ display: block; \}/.test(css74));
+            ok('回归：renderHeatmap 仍靠 hidden 类门控（改结构后月报档照常显示）',
+                app74.indexOf("const card = document.getElementById('heatmapCard');") > 0 &&
+                app74.indexOf("card.classList.add('hidden');") > 0 &&
+                app74.indexOf("card.classList.remove('hidden');") > 0);
+        }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {

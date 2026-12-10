@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.85';
+const APP_VERSION = '1.41.86';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15798,12 +15798,13 @@ function renderAssetChange() {
     }
 
     const note = document.getElementById('tacNote');
-    note.innerHTML = t.open === null
+    note.innerHTML = (t.open === null
         ? `<i class="fa-solid fa-circle-info"></i> ${_esc(mLabel(t.openMonth))} 没记余额，期初取不到，"其他资产变动"也就算不出来 —— 补上那个月的余额这里才完整。`
         : `<i class="fa-solid fa-circle-info"></i> "其他资产变动" = 期末 − 期初 − 净入金 − 投资收益。`
           + `它通常不等于 0，因为总资产里还包含：日常收支让现金 / 储蓄卡增减、`
           + `<b>还房贷或信用卡</b>（现金减少但净资产不变，所以只体现在这里）、以及没录到收益的账户变动。`
-          + `想看扣掉负债后的口径，用资产负债页的「净资产变动」，那里的"待核对"才是严格对账。`;
+          + `想看扣掉负债后的口径，用资产负债页的「净资产变动」，那里的"待核对"才是严格对账。`)
+        + `<span class="tac-note-line">「变动趋势」里橙线是从起点累计的投资收益、灰线是累计的其他变动（含净入金和日常收支），两条共用右边刻度，末端正好等于上面两张瓦片。</span>`;
 
     if (showTrend) renderTacChart(t);
 }
@@ -15813,6 +15814,8 @@ function renderTacChart(t) {
     if (!canvas) return;
     bindChartTouchGuard(canvas);
     const draw = () => {
+        // v1.41.86：这张图在收益页，先把遮罩拨回本页状态，读数用闭包带进 tooltip / 准星
+        const mm = chartMaskFor('returns');
         const member = state.balanceOwner;
         // 起点那个月也画进去，才看得出"从哪儿变到哪儿"
         const keys = (t.openMonth && t.months.indexOf(t.openMonth) < 0)
@@ -15820,6 +15823,29 @@ function renderTacChart(t) {
         const series = keys.map(m => {
             const cat = balancesByCat(m, member);
             return Object.keys(cat).length ? Math.round(totalsFromCat(cat).asset * 100) / 100 : null;
+        });
+        // ---- v1.41.86：叠加两条累计线，和上方「投资收益 / 其他资产变动」瓦片同一口径 ----
+        // 累计投资收益＝从起点月逐月累加收益；累计其他＝(当月总资产−起点总资产) − 累计收益 − 累计净入金。
+        // 两条共用右轴，可直接比高低看占比；最后一个月末端分别等于瓦片里的 profit / other。只读，不写任何数据。
+        const monthSet = new Set(t.months);
+        const base = series[0];
+        let accProfit = 0, accFlow = 0;
+        const profitCum = [], otherCum = [];
+        keys.forEach((m, i) => {
+            if (i === 0) { profitCum.push(0); otherCum.push(0); return; }
+            if (monthSet.has(m)) {
+                accProfit += returnSummary([m], member).total;
+                state.returns.forEach(r => {
+                    if (!r.month || r.month !== m) return;
+                    if (member !== 'all' && r.member !== member) return;
+                    if (r.flow === undefined || r.flow === null || r.flow === '') return;
+                    accFlow += Number(r.flow) || 0;
+                });
+            }
+            profitCum.push(Math.round(accProfit * 100) / 100);
+            otherCum.push((base === null || series[i] === null)
+                ? null
+                : Math.round((series[i] - base - accProfit - accFlow) * 100) / 100);
         });
         const empty = document.getElementById('tacChartEmpty');
         if (series.filter(v => v !== null).length < 2) {
@@ -15830,35 +15856,51 @@ function renderTacChart(t) {
         if (empty) empty.classList.add('hidden');
         if (charts.assetChange) { charts.assetChange.destroy(); charts.assetChange = null; }
         const palette = chartPalette();
+        const wan = (v) => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v);
         charts.assetChange = new Chart(canvas.getContext('2d'), {
             type: 'line',
             data: {
                 labels: keys.map(m => m.replace('-', '年') + '月'),
-                datasets: [{
-                    data: series, borderColor: '#0a84ff', backgroundColor: 'rgba(10,132,255,0.10)',
-                    borderWidth: 2, fill: true, tension: 0.3, spanGaps: true,
-                    pointRadius: keys.length > 24 ? 0 : 3, pointHoverRadius: 6,
-                    pointBackgroundColor: '#0a84ff',
-                }],
+                datasets: [
+                    { label: '总资产', data: series, yAxisID: 'y',
+                      borderColor: '#0a84ff', backgroundColor: 'rgba(10,132,255,0.10)',
+                      borderWidth: 2, fill: true, tension: 0.3, spanGaps: true,
+                      pointRadius: keys.length > 24 ? 0 : 3, pointHoverRadius: 6,
+                      pointBackgroundColor: '#0a84ff' },
+                    { label: '累计投资收益', data: profitCum, yAxisID: 'y1',
+                      borderColor: '#ff9f0a', backgroundColor: 'rgba(255,159,10,0.06)',
+                      borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.3, spanGaps: true,
+                      pointRadius: keys.length > 24 ? 0 : 2, pointHoverRadius: 5,
+                      pointBackgroundColor: '#ff9f0a' },
+                    { label: '累计其他', data: otherCum, yAxisID: 'y1',
+                      borderColor: '#8e8e93', backgroundColor: 'rgba(142,142,147,0.06)',
+                      borderWidth: 2, borderDash: [2, 3], fill: false, tension: 0.3, spanGaps: true,
+                      pointRadius: keys.length > 24 ? 0 : 2, pointHoverRadius: 5,
+                      pointBackgroundColor: '#8e8e93' },
+                ],
             },
-            // 竖线准星 + 左右移动读数（v1.39.77）
+            // 竖线准星 + 左右移动读数（三条线一起报数）
             plugins: [chartCrosshairPlugin(entries => {
-                const e0 = entries[0];
-                if (!e0 || e0.raw === null || e0.raw === undefined) return '';
-                return `${e0.label}  总资产 ${maskMoney(e0.raw)}`;
+                const parts = [];
+                entries.forEach(e => {
+                    if (e.raw === null || e.raw === undefined) return;
+                    parts.push(`${e.datasetLabel} ${mm(e.raw)}`);
+                });
+                if (!parts.length) return '';
+                return `${entries[0].label}  ${parts.join(' · ')}`;
             })],
             options: {
                 ...chartReadOptions(),
                 responsive: true, maintainAspectRatio: false,
                 plugins: {
-                    legend: { display: false },
+                    legend: { display: true, position: 'bottom', labels: { color: palette.text, boxWidth: 12, font: { size: 10 } } },
                     tooltip: { callbacks: { label: (c) => (c.raw === null || c.raw === undefined)
-                        ? '该月未记余额' : `总资产: ${maskMoney(c.raw)}` } },
+                        ? `${c.dataset.label}: 该月未记余额` : `${c.dataset.label}: ${mm(c.raw)}` } },
                 },
                 scales: {
                     x: { grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
-                    y: { grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 },
-                        callback: (v) => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v) } },
+                    y: { position: 'left', grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
+                    y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
                 },
             },
         });

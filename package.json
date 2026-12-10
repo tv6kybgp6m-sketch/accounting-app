@@ -1,6 +1,6 @@
 {
   "name": "accounting-app",
-  "version": "1.41.85",
+  "version": "1.41.86",
   "private": true,
   "description": "记账本 Bookkeeping —— 网页版 + macOS 原生壳",
   "scripts": {

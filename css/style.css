@@ -6642,7 +6642,10 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 /* 往下翻卡片/图表时随时能切时间和成员，不用每次滚回顶部。
    只包这两块，三张卡和下面的内容照常滚。
    负 margin 抵消 .view 的 padding：吸顶时背景铺满整条，不留一道透出内容的缝。 */
-#view-returns .ret-sticky-head {
+/* v1.41.86：报表分析 / 资产负债页也照此吸顶，三页共用一套规则 */
+#view-returns .ret-sticky-head,
+#view-reports .rp-sticky-head,
+#view-balance .bal-sticky-head {
     position: sticky;
     top: 0;
     z-index: 20;                       /* 高于卡片，低于轮盘(1200)/弹窗(1000) */
@@ -6653,8 +6656,38 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 }
 /* 手机上 .view 的 padding 是 8px 6px，按同一尺寸重算 */
 @media (max-width: 640px) {
-    #view-returns .ret-sticky-head {
+    #view-returns .ret-sticky-head,
+    #view-reports .rp-sticky-head,
+    #view-balance .bal-sticky-head {
         margin: -8px -6px 0;
         padding: 8px 6px 0;
     }
 }
+
+/* ===== v1.41.86：支出日历并进「支出构成占比」卡，电脑端左右并排，不再独占一屏 ===== */
+/* 原来日历是一张独立 chart-card，桌面宽屏下格子被拉成正方形、整卡占满一屏。
+   现在塞进同一张卡，和占比图并排：左图右日历，各占一半。月报档才显示日历，
+   所以左列要能独吞整行 —— 用 :has 在日历隐藏时把图拉满。 */
+.drill-body { display: flex; gap: 18px; align-items: flex-start; }
+.drill-chart-col { flex: 1 1 0; min-width: 0; }
+.heatmap-col {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 18px;
+    border-left: 0.5px solid var(--border);
+}
+.heatmap-col-head { margin-bottom: 12px; }
+.heatmap-col-head h3 {
+    margin: 0 0 3px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.heatmap-col-head .chart-subtitle { display: block; line-height: 1.4; }
+/* 手机 / 窄屏：回到上下堆叠，日历不再有左边框 */
+@media (max-width: 900px) {
+    .drill-body { display: block; }
+    .heatmap-col { padding-left: 0; border-left: 0; margin-top: 18px; }
+}
+/* 总资产变动图下面新增的一行口径说明 */
+.tac-note-line { display: block; margin-top: 6px; }

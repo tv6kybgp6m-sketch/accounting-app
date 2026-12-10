@@ -182,6 +182,8 @@
 
                 <!-- Reports View -->
                 <section class="view" id="view-reports">
+                    <!-- v1.41.86：时间选择行吸顶，往下翻卡片时随时能换月份 -->
+                    <div class="rp-sticky-head">
                     <div class="view-header">
                         <h1>报表分析</h1>
                         <div class="report-controls">
@@ -198,6 +200,7 @@
                             </div>
                             <button class="ym-review-btn" type="button" onclick="openReviewForCurrent('reports')" title="看这一期的回顾 / 月报" aria-label="看这一期的回顾 / 月报"><i class="fa-solid fa-book-open"></i></button>
                         </div>
+                    </div>
                     </div>
                     <!-- 月度结账清单：把每月重复的那几步集中成待办（原来藏在资产负债页最底下） -->
                     <div class="close-card hidden" id="closeCard">
@@ -262,25 +265,28 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="chart-container tall">
-                            <canvas id="drillChart"></canvas>
-                        </div>
-                        <div class="pie-legend hidden" id="pieLegend"></div>
-                        <div class="drill-chart-empty hidden" id="drillChartEmpty"></div>
-                    </div>
-                    <!-- 支出日历热力图：只在月报档显示，把当月每天的支出铺在日历格子里，颜色越深花得越多 -->
-                    <div class="chart-card hidden" id="heatmapCard">
-                        <div class="chart-header">
-                            <div class="drill-title-wrap">
-                                <h3>支出日历</h3>
-                                <span class="chart-subtitle">颜色越深花得越多 · 点某天看当天流水</span>
+                        <!-- v1.41.86：支出日历并进这张卡，电脑端与占比图左右并排，不再独占一屏 -->
+                        <div class="drill-body">
+                            <div class="drill-chart-col">
+                                <div class="chart-container tall">
+                                    <canvas id="drillChart"></canvas>
+                                </div>
+                                <div class="pie-legend hidden" id="pieLegend"></div>
+                                <div class="drill-chart-empty hidden" id="drillChartEmpty"></div>
+                            </div>
+                            <!-- 支出日历热力图：只在月报档显示，把当月每天的支出铺在日历格子里，颜色越深花得越多 -->
+                            <div class="heatmap-col hidden" id="heatmapCard">
+                                <div class="heatmap-col-head">
+                                    <h3>支出日历</h3>
+                                    <span class="chart-subtitle">颜色越深花得越多 · 点某天看当天流水</span>
+                                </div>
+                                <div class="heatmap-wrap">
+                                    <div class="heatmap-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+                                    <div class="heatmap-grid" id="heatmapGrid"></div>
+                                </div>
+                                <div class="heatmap-legend"><span>少</span><i class="hm-lv0"></i><i class="hm-lv1"></i><i class="hm-lv2"></i><i class="hm-lv3"></i><i class="hm-lv4"></i><span>多</span></div>
                             </div>
                         </div>
-                        <div class="heatmap-wrap">
-                            <div class="heatmap-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
-                            <div class="heatmap-grid" id="heatmapGrid"></div>
-                        </div>
-                        <div class="heatmap-legend"><span>少</span><i class="hm-lv0"></i><i class="hm-lv1"></i><i class="hm-lv2"></i><i class="hm-lv3"></i><i class="hm-lv4"></i><span>多</span></div>
                     </div>
                     <div class="chart-card">
                         <div class="chart-header">
@@ -351,6 +357,8 @@
 
                 <!-- Balance Sheet View -->
                 <section class="view" id="view-balance">
+                    <!-- v1.41.86：时间选择 + 成员栏吸顶，往下翻卡片时随时能切 -->
+                    <div class="bal-sticky-head">
                     <div class="view-header">
                         <h1>资产负债</h1>
                         <div class="report-controls">
@@ -376,6 +384,7 @@
                         </div>
                     </div>
                     <div class="bal-member-bar" id="balMemberBar"></div>
+                    </div>
                     <div class="report-summary">
                         <div class="report-card clickable" data-bal-metric="asset" id="cardAsset">
                             <div class="report-card-top">
@@ -1536,7 +1545,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.85').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.86').catch(() => {});
             });
         }
     </script>
