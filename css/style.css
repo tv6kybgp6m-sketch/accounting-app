@@ -6691,3 +6691,28 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 }
 /* 总资产变动图下面新增的一行口径说明 */
 .tac-note-line { display: block; margin-top: 6px; }
+
+/* ===== v1.41.87：收益页三条提醒收成一行折叠条（手机 / Mac 同一套） ===== */
+/* 三块提醒原本各占一整块，手机端能叠掉小半屏。现在默认只露一行摘要，
+   点开才展开三块。内容一个字没改，三块各自的显隐逻辑也没动，只在它们外面套一层。 */
+.ret-notices { margin: 0 0 14px; }
+.rn-summary {
+    width: 100%; min-height: 44px;           /* 手机端点击区够大 */
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-radius: var(--radius-md);
+    background: var(--bg-card); border: 0.5px solid var(--border);
+    color: var(--text-primary); font-size: 13px; text-align: left;
+    cursor: pointer; font-family: var(--font);
+}
+.rn-icon { color: var(--accent-text); flex: 0 0 auto; }
+.rn-text { flex: 1 1 auto; }
+.rn-caret { color: var(--text-muted); flex: 0 0 auto; transition: transform .2s var(--transition); }
+.ret-notices.open .rn-caret { transform: rotate(180deg); }
+/* 有「记错」那条时整条转警示黄，跟原来那块黄底一个色，第一眼分得出轻重 */
+.ret-notices.has-warn .rn-summary { background: #fff4e5; border-color: #ffd9a0; color: #8a5200; }
+[data-theme="dark"] .ret-notices.has-warn .rn-summary { background: #3a2a12; border-color: #5c421c; color: #ffcc80; }
+.ret-notices.has-warn .rn-icon { color: inherit; }
+.rn-body { padding: 10px 0 0; }
+/* 塞进 body 后统一三块的间距，最后一块不留空 */
+.rn-body .ret-check, .rn-body .ret-missing, .rn-body .caliber-note { margin: 0 0 10px; }
+.rn-body > :last-child { margin-bottom: 0; }

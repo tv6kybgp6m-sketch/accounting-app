@@ -576,20 +576,30 @@
                     </div>
                     <div class="report-summary ret-sum" id="retSummary"></div>
                     <div class="ret-scope" id="retScope"></div>
-                    <div class="ret-check hidden" id="retCheckWarn"></div>
-                    <div class="ret-missing hidden" id="retMissingCard"></div>
-                    <div class="caliber-note" id="caliberNote">
-                        <div class="cn-head">
-                            <i class="fa-solid fa-circle-info"></i>
-                            <b>这里的"收益"只填市值变动</b>
-                            <button class="cn-close" onclick="dismissCaliberNote()" title="不再显示"><i class="fa-solid fa-xmark"></i></button>
+                    <!-- v1.41.87：三条提醒收成一行折叠条，手机和 Mac 共用。三块内容原样不动，只在此外包一层 -->
+                    <div class="ret-notices hidden" id="retNotices">
+                        <button class="rn-summary" id="retNoticesToggle" type="button" aria-expanded="false" onclick="toggleRetNotices()">
+                            <i class="fa-solid fa-circle-exclamation rn-icon" id="retNoticeIcon"></i>
+                            <span class="rn-text" id="retNoticeText"></span>
+                            <i class="fa-solid fa-chevron-down rn-caret" id="retNoticeCaret"></i>
+                        </button>
+                        <div class="rn-body hidden" id="retNoticesBody">
+                            <div class="ret-check hidden" id="retCheckWarn"></div>
+                            <div class="ret-missing hidden" id="retMissingCard"></div>
+                            <div class="caliber-note" id="caliberNote">
+                                <div class="cn-head">
+                                    <i class="fa-solid fa-circle-info"></i>
+                                    <b>这里的"收益"只填市值变动</b>
+                                    <button class="cn-close" onclick="dismissCaliberNote()" title="不再显示"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
+                                <ul>
+                                    <li><b>浮盈浮亏</b> → 填在这里（本月赚/亏了多少）</li>
+                                    <li><b>现金分红、派息、赎回到账</b> → 走流水（「交易记录」记成收入），<u>不要</u>再算进这里的收益，否则净资产桥会把它算两遍，"待核对"出现负数</li>
+                                    <li><b>银证转账、申购赎回的本金</b> → 填在「净入金」，它不是收益</li>
+                                    <li>亏损填负数；这个月没变动就留空</li>
+                                </ul>
+                            </div>
                         </div>
-                        <ul>
-                            <li><b>浮盈浮亏</b> → 填在这里（本月赚/亏了多少）</li>
-                            <li><b>现金分红、派息、赎回到账</b> → 走流水（「交易记录」记成收入），<u>不要</u>再算进这里的收益，否则净资产桥会把它算两遍，"待核对"出现负数</li>
-                            <li><b>银证转账、申购赎回的本金</b> → 填在「净入金」，它不是收益</li>
-                            <li>亏损填负数；这个月没变动就留空</li>
-                        </ul>
                     </div>
                     <div class="chart-card drill-card">
                         <div class="chart-header ret-chart-head">
@@ -1545,7 +1555,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.86').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.87').catch(() => {});
             });
         }
     </script>

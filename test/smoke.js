@@ -4305,6 +4305,78 @@ async function run() {
                 app74.indexOf("card.classList.remove('hidden');") > 0);
         }
 
+        // ---------- 75) v1.41.87：收益页三条提醒收成一行折叠条 ----------
+        stage = '75';
+        console.log('\n--- stage 75：三提醒折叠条 ---');
+        {
+            const app75 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html75 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css75 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            ok('HTML：三块提醒包进折叠条 body，摘要按钮在外，三块 id 都保留',
+                html75.indexOf('id="retNotices"') > 0 &&
+                html75.indexOf('id="retNoticesToggle"') > 0 &&
+                html75.indexOf('id="retNoticesBody"') > 0 &&
+                html75.indexOf('id="retNoticesBody"') < html75.indexOf('id="retCheckWarn"') &&
+                html75.indexOf('id="retCheckWarn"') < html75.indexOf('id="retMissingCard"') &&
+                html75.indexOf('id="retMissingCard"') < html75.indexOf('id="caliberNote"') &&
+                html75.indexOf('onclick="toggleRetNotices()"') > 0);
+            ok('源码：汇总在 renderReturns 末尾调用，关口径后也重算；三块原逻辑未动',
+                app75.indexOf('function syncRetNoticeBar()') > 0 &&
+                app75.indexOf('function toggleRetNotices()') > 0 &&
+                app75.indexOf('    syncRetNoticeBar();   // v1.41.87：三块都渲染完了再数条数、定轻重') > 0 &&
+                app75.indexOf('    syncRetNoticeBar();   // v1.41.87：关掉一条后汇总条要跟着重数') > 0 &&
+                app75.indexOf('const shown = [warn, missing, caliber].filter(el => el && !el.classList.contains(\'hidden\'));') > 0 &&
+                app75.indexOf('text.textContent = hasWarn') > 0);
+            ok('CSS：摘要行 44px 点击区、箭头展开旋转、有告警时转警示黄（手机 Mac 同一套）',
+                /\.rn-summary \{[^}]*min-height: 44px;/.test(css75) &&
+                /\.ret-notices\.open \.rn-caret \{[^}]*rotate\(180deg\)/.test(css75) &&
+                /\.ret-notices\.has-warn \.rn-summary \{[^}]*background: #fff4e5/.test(css75) &&
+                /\[data-theme="dark"\] \.ret-notices\.has-warn \.rn-summary/.test(css75) &&
+                css75.indexOf('/* ===== v1.41.87') > 0);
+
+            const rc = ev(`(function(){
+                try {
+                    var box=document.getElementById('retNotices');
+                    var warn=document.getElementById('retCheckWarn');
+                    var missing=document.getElementById('retMissingCard');
+                    var caliber=document.getElementById('caliberNote');
+                    var txt=document.getElementById('retNoticeText');
+                    var body=document.getElementById('retNoticesBody');
+                    var out={};
+                    // ① 三条全隐藏 → 整条藏
+                    warn.classList.add('hidden'); missing.classList.add('hidden'); caliber.classList.add('hidden');
+                    syncRetNoticeBar(); out.noneHidden = box.classList.contains('hidden');
+                    // ② 只露口径 → 整条显示、普通色、文案报 1 条
+                    caliber.classList.remove('hidden'); syncRetNoticeBar();
+                    out.oneShown = !box.classList.contains('hidden');
+                    out.oneText = txt.textContent; out.oneNoWarn = !box.classList.contains('has-warn');
+                    // ③ 再露「记错」→ 转警示黄、文案露出关键句、报 2 条
+                    warn.classList.remove('hidden'); syncRetNoticeBar();
+                    out.warnColor = box.classList.contains('has-warn');
+                    out.warnText = txt.textContent;
+                    // ④ 展开/收起
+                    toggleRetNotices(); out.opened = box.classList.contains('open') && !body.classList.contains('hidden');
+                    out.ariaOpen = document.getElementById('retNoticesToggle').getAttribute('aria-expanded');
+                    toggleRetNotices(); out.closed = !box.classList.contains('open') && body.classList.contains('hidden');
+                    // ⑤ 关掉口径 → 重数剩 1 条，仍警示黄
+                    caliber.classList.add('hidden'); syncRetNoticeBar();
+                    out.afterDismiss = txt.textContent; out.stillWarn = box.classList.contains('has-warn');
+                    // ⑥ 全关 → 整条彻底隐藏
+                    warn.classList.add('hidden'); syncRetNoticeBar();
+                    out.allGone = box.classList.contains('hidden');
+                    return JSON.stringify(out);
+                } catch(e){ return JSON.stringify({err:String(e)}); }
+            })()`);
+            const r = JSON.parse(rc || '{}');
+            ok('实测：全隐藏→整条藏；露一条→显示且报数；有记错→转黄并露关键句',
+                r.noneHidden && r.oneShown && r.oneNoWarn && /1 条提醒/.test(r.oneText || '') &&
+                r.warnColor && /收益和余额对不上/.test(r.warnText || '') && /2 条提醒/.test(r.warnText || ''), rc);
+            ok('实测：点开/再点收起（含 aria-expanded），关一条后重数，全关则整条隐藏',
+                r.opened && r.ariaOpen === 'true' && r.closed &&
+                /1 条提醒/.test(r.afterDismiss || '') && r.stillWarn && r.allGone, rc);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

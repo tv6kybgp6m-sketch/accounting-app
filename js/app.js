@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.86';
+const APP_VERSION = '1.41.87';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15671,6 +15671,39 @@ function renderCaliberNote() {
 function dismissCaliberNote() {
     try { localStorage.setItem(CALIBER_NOTE_KEY, '1'); } catch (e) { /* 存不下也只是下次还显示 */ }
     renderCaliberNote();
+    syncRetNoticeBar();   // v1.41.87：关掉一条后汇总条要跟着重数（条数变了 / 可能全没了）
+}
+
+// ---- v1.41.87：三条提醒收成一行折叠条 ----
+// 三块提醒各自的显隐和文案一个字不改，这里只读它们的 hidden 来数条数、挑最要紧的那句。
+// 展开状态放在容器 class 上，重渲染时保留，不会被 renderReturns 关掉。
+function toggleRetNotices() {
+    const box = document.getElementById('retNotices');
+    if (!box) return;
+    const open = box.classList.toggle('open');
+    const body = document.getElementById('retNoticesBody');
+    if (body) body.classList.toggle('hidden', !open);
+    const btn = document.getElementById('retNoticesToggle');
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function syncRetNoticeBar() {
+    const box = document.getElementById('retNotices');
+    if (!box) return;
+    const warn = document.getElementById('retCheckWarn');
+    const missing = document.getElementById('retMissingCard');
+    const caliber = document.getElementById('caliberNote');
+    const shown = [warn, missing, caliber].filter(el => el && !el.classList.contains('hidden'));
+    if (!shown.length) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const hasWarn = warn && !warn.classList.contains('hidden');
+    box.classList.toggle('has-warn', !!hasWarn);
+    const text = document.getElementById('retNoticeText');
+    if (text) {
+        // 要紧的那条露一句原文，其余只报条数 —— 折叠后第一眼仍看得出轻重
+        text.textContent = hasWarn
+            ? `收益和余额对不上 · ${shown.length} 条提醒，点开看`
+            : `有 ${shown.length} 条提醒要看，点开看`;
+    }
 }
 
 // ==================== 总资产变动 ====================
@@ -15928,6 +15961,7 @@ function renderReturns() {
     renderReturnMonthly();
     renderReturnMemberBar();
     renderReturnMissing(info);
+    syncRetNoticeBar();   // v1.41.87：三块都渲染完了再数条数、定轻重
     updateReturnToggleStates();
 }
 
