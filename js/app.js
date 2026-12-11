@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.87';
+const APP_VERSION = '1.41.88';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15837,7 +15837,7 @@ function renderAssetChange() {
           + `它通常不等于 0，因为总资产里还包含：日常收支让现金 / 储蓄卡增减、`
           + `<b>还房贷或信用卡</b>（现金减少但净资产不变，所以只体现在这里）、以及没录到收益的账户变动。`
           + `想看扣掉负债后的口径，用资产负债页的「净资产变动」，那里的"待核对"才是严格对账。`)
-        + `<span class="tac-note-line">「变动趋势」里橙线是从起点累计的投资收益、灰线是累计的其他变动（含净入金和日常收支），两条共用右边刻度，末端正好等于上面两张瓦片。</span>`;
+        + `<span class="tac-note-line">「变动趋势」是从 0 往上堆的三层：蓝＝自己存的、橙＝投资赚的、灰＝其他（含净入金和日常收支）。每层<b>厚度</b>就是那份钱，三层叠起来的<b>总高度</b>＝总资产一共涨了多少 —— 比厚度就是比占比。最后一层顶端正好等于「总资产变动」那格。</span>`;
 
     if (showTrend) renderTacChart(t);
 }
@@ -15857,15 +15857,16 @@ function renderTacChart(t) {
             const cat = balancesByCat(m, member);
             return Object.keys(cat).length ? Math.round(totalsFromCat(cat).asset * 100) / 100 : null;
         });
-        // ---- v1.41.86：叠加两条累计线，和上方「投资收益 / 其他资产变动」瓦片同一口径 ----
-        // 累计投资收益＝从起点月逐月累加收益；累计其他＝(当月总资产−起点总资产) − 累计收益 − 累计净入金。
-        // 两条共用右轴，可直接比高低看占比；最后一个月末端分别等于瓦片里的 profit / other。只读，不写任何数据。
+        // ---- v1.41.88：三层堆叠，从起点往上堆「自己存的 / 投资赚的 / 其他」 ----
+        // 口径和上方瓦片一致：累计净入金＝逐月 flow 累加；累计收益＝逐月收益累加；
+        // 累计其他＝(当月总资产−起点) − 累计收益 − 累计净入金。三层相加＝总资产累计变动。
+        // 存的是「累计边界值」不是增量：线本身永远正确，某层为负时线往下走、填充自动翻到下方，不会画错。只读，不写任何数据。
         const monthSet = new Set(t.months);
         const base = series[0];
         let accProfit = 0, accFlow = 0;
-        const profitCum = [], otherCum = [];
+        const flowCum = [], profitCum = [], otherCum = [];
         keys.forEach((m, i) => {
-            if (i === 0) { profitCum.push(0); otherCum.push(0); return; }
+            if (i === 0) { flowCum.push(0); profitCum.push(0); otherCum.push(0); return; }
             if (monthSet.has(m)) {
                 accProfit += returnSummary([m], member).total;
                 state.returns.forEach(r => {
@@ -15875,11 +15876,19 @@ function renderTacChart(t) {
                     accFlow += Number(r.flow) || 0;
                 });
             }
+            flowCum.push(Math.round(accFlow * 100) / 100);
             profitCum.push(Math.round(accProfit * 100) / 100);
             otherCum.push((base === null || series[i] === null)
                 ? null
                 : Math.round((series[i] - base - accProfit - accFlow) * 100) / 100);
         });
+        // 边界线：第 2 层顶 = 存的+赚的；第 3 层顶 = 存的+赚的+其他 = 总资产累计变动
+        const layer1 = flowCum.slice();
+        const layer2 = keys.map((m, i) => flowCum[i] === null || profitCum[i] === null
+            ? null : Math.round((flowCum[i] + profitCum[i]) * 100) / 100);
+        const layer3 = keys.map((m, i) => layer2[i] === null || otherCum[i] === null
+            ? null : Math.round((layer2[i] + otherCum[i]) * 100) / 100);
+        const layers = [layer1, layer2, layer3];
         const empty = document.getElementById('tacChartEmpty');
         if (series.filter(v => v !== null).length < 2) {
             if (empty) { empty.textContent = '这段时间只有不到两个月记了余额，看不出趋势'; empty.classList.remove('hidden'); }
@@ -15894,30 +15903,30 @@ function renderTacChart(t) {
             type: 'line',
             data: {
                 labels: keys.map(m => m.replace('-', '年') + '月'),
+                // 三层边界线：每层 fill 到下一层，厚度就是那份钱；一根 y 轴，厚度直接可比
                 datasets: [
-                    { label: '总资产', data: series, yAxisID: 'y',
-                      borderColor: '#0a84ff', backgroundColor: 'rgba(10,132,255,0.10)',
-                      borderWidth: 2, fill: true, tension: 0.3, spanGaps: true,
-                      pointRadius: keys.length > 24 ? 0 : 3, pointHoverRadius: 6,
-                      pointBackgroundColor: '#0a84ff' },
-                    { label: '累计投资收益', data: profitCum, yAxisID: 'y1',
-                      borderColor: '#ff9f0a', backgroundColor: 'rgba(255,159,10,0.06)',
-                      borderWidth: 2, borderDash: [5, 4], fill: false, tension: 0.3, spanGaps: true,
-                      pointRadius: keys.length > 24 ? 0 : 2, pointHoverRadius: 5,
-                      pointBackgroundColor: '#ff9f0a' },
-                    { label: '累计其他', data: otherCum, yAxisID: 'y1',
-                      borderColor: '#8e8e93', backgroundColor: 'rgba(142,142,147,0.06)',
-                      borderWidth: 2, borderDash: [2, 3], fill: false, tension: 0.3, spanGaps: true,
-                      pointRadius: keys.length > 24 ? 0 : 2, pointHoverRadius: 5,
-                      pointBackgroundColor: '#8e8e93' },
+                    { label: '自己存的', data: layer1, yAxisID: 'y',
+                      borderColor: '#0a84ff', backgroundColor: 'rgba(10,132,255,0.45)',
+                      borderWidth: 1.5, fill: 'origin', tension: 0.3, spanGaps: true,
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#0a84ff' },
+                    { label: '投资赚的', data: layer2, yAxisID: 'y',
+                      borderColor: '#ff9f0a', backgroundColor: 'rgba(255,159,10,0.45)',
+                      borderWidth: 1.5, fill: 0, tension: 0.3, spanGaps: true,
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#ff9f0a' },
+                    { label: '其他', data: layer3, yAxisID: 'y',
+                      borderColor: '#8e8e93', backgroundColor: 'rgba(142,142,147,0.42)',
+                      borderWidth: 1.5, fill: 1, tension: 0.3, spanGaps: true,
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#8e8e93' },
                 ],
             },
-            // 竖线准星 + 左右移动读数（三条线一起报数）
+            // 竖线准星 + 左右移动读数：报的是每层厚度（不是边界值），和堆叠面积对得上
             plugins: [chartCrosshairPlugin(entries => {
                 const parts = [];
                 entries.forEach(e => {
                     if (e.raw === null || e.raw === undefined) return;
-                    parts.push(`${e.datasetLabel} ${mm(e.raw)}`);
+                    const lower = e.datasetIndex > 0 ? layers[e.datasetIndex - 1][e.index] : 0;
+                    const thick = (lower === null || lower === undefined) ? e.raw : e.raw - lower;
+                    parts.push(`${e.datasetLabel} ${mm(thick)}`);
                 });
                 if (!parts.length) return '';
                 return `${entries[0].label}  ${parts.join(' · ')}`;
@@ -15927,13 +15936,16 @@ function renderTacChart(t) {
                 responsive: true, maintainAspectRatio: false,
                 plugins: {
                     legend: { display: true, position: 'bottom', labels: { color: palette.text, boxWidth: 12, font: { size: 10 } } },
-                    tooltip: { callbacks: { label: (c) => (c.raw === null || c.raw === undefined)
-                        ? `${c.dataset.label}: 该月未记余额` : `${c.dataset.label}: ${mm(c.raw)}` } },
+                    tooltip: { callbacks: { label: (c) => {
+                        if (c.raw === null || c.raw === undefined) return `${c.dataset.label}: 该月未记余额`;
+                        const lower = c.datasetIndex > 0 ? layers[c.datasetIndex - 1][c.dataIndex] : 0;
+                        const thick = (lower === null || lower === undefined) ? c.raw : c.raw - lower;
+                        return `${c.dataset.label}: ${mm(thick)}`;
+                    } } },
                 },
                 scales: {
                     x: { grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
                     y: { position: 'left', grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
-                    y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
                 },
             },
         });

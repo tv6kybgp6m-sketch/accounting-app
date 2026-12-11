@@ -247,27 +247,28 @@
                         </div>
                     </div>
                     <div class="chart-card drill-card">
-                        <div class="chart-header">
-                            <div class="drill-title-wrap">
-                                <h3 id="drillChartTitle">支出构成占比</h3>
-                                <span class="chart-subtitle" id="drillChartSubtitle"></span>
-                            </div>
-                            <div class="drill-controls">
-                                <div class="drill-toggle" id="drillGranularity">
-                                    <button class="gran-btn" data-gran="day">按日</button>
-                                    <button class="gran-btn" data-gran="month">按月</button>
-                                    <button class="gran-btn" data-gran="year">按年</button>
-                                </div>
-                                <div class="drill-toggle chart-type-toggle">
-                                    <button class="type-ico-btn" data-chart="line" title="折线图"><i class="fa-solid fa-chart-simple"></i></button>
-                                    <button class="type-ico-btn" data-chart="bar" title="柱状图"><i class="fa-solid fa-chart-column"></i></button>
-                                    <button class="type-ico-btn active" data-chart="pie" title="饼图"><i class="fa-solid fa-chart-pie"></i></button>
-                                </div>
-                            </div>
-                        </div>
-                        <!-- v1.41.86：支出日历并进这张卡，电脑端与占比图左右并排，不再独占一屏 -->
+                        <!-- v1.41.88：支出日历并进这张卡，电脑端与占比图左右并排，不再独占一屏 -->
                         <div class="drill-body">
                             <div class="drill-chart-col">
+                                <!-- v1.41.88：标题+切换按钮搬进左列，压在图正上方，不再悬在日历头顶 -->
+                                <div class="chart-header">
+                                    <div class="drill-title-wrap">
+                                        <h3 id="drillChartTitle">支出构成占比</h3>
+                                        <span class="chart-subtitle" id="drillChartSubtitle"></span>
+                                    </div>
+                                    <div class="drill-controls">
+                                        <div class="drill-toggle" id="drillGranularity">
+                                            <button class="gran-btn" data-gran="day">按日</button>
+                                            <button class="gran-btn" data-gran="month">按月</button>
+                                            <button class="gran-btn" data-gran="year">按年</button>
+                                        </div>
+                                        <div class="drill-toggle chart-type-toggle">
+                                            <button class="type-ico-btn" data-chart="line" title="折线图"><i class="fa-solid fa-chart-simple"></i></button>
+                                            <button class="type-ico-btn" data-chart="bar" title="柱状图"><i class="fa-solid fa-chart-column"></i></button>
+                                            <button class="type-ico-btn active" data-chart="pie" title="饼图"><i class="fa-solid fa-chart-pie"></i></button>
+                                        </div>
+                                    </div>
+                                </div>
                                 <div class="chart-container tall">
                                     <canvas id="drillChart"></canvas>
                                 </div>
@@ -1555,7 +1556,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.87').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.88').catch(() => {});
             });
         }
     </script>

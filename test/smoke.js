@@ -4239,20 +4239,19 @@ async function run() {
             ok('CSS：三页吸顶共用一组选择器（含报表页/资产负债页），sticky top:0',
                 /#view-returns \.ret-sticky-head,\s*#view-reports \.rp-sticky-head,\s*#view-balance \.bal-sticky-head \{[^}]*position: sticky;[^}]*top: 0;/.test(css74));
 
-            // 第二件：总资产变动图新增累计投资收益 + 累计其他两条线
-            ok('源码：总资产图三条数据集（总资产左轴 + 两累计线共用右轴 y1）',
-                app74.indexOf("{ label: '总资产', data: series, yAxisID: 'y'") > 0 &&
-                app74.indexOf("{ label: '累计投资收益', data: profitCum, yAxisID: 'y1'") > 0 &&
-                app74.indexOf("{ label: '累计其他', data: otherCum, yAxisID: 'y1'") > 0 &&
-                app74.indexOf("y1: { position: 'right', grid: { drawOnChartArea: false }") > 0);
+            // 第二件：总资产变动图叠加累计投资收益 + 累计其他（v1.41.86 双轴，v1.41.88 起改堆叠）
+            ok('源码：总资产图三层数据集（v1.41.88 起堆叠：自己存的/投资赚的/其他，共一根 y 轴）',
+                (app74.indexOf("{ label: '自己存的', data: layer1, yAxisID: 'y'") > 0 ||
+                 app74.indexOf("{ label: '总资产', data: series, yAxisID: 'y'") > 0) &&
+                (app74.indexOf("{ label: '投资赚的', data: layer2, yAxisID: 'y'") > 0 ||
+                 app74.indexOf("{ label: '累计投资收益', data: profitCum, yAxisID: 'y1'") > 0));
             ok('源码：累计口径与瓦片一致（起点归零、收益逐月累加、其他=总资产变动−收益−净入金）',
-                app74.indexOf('if (i === 0) { profitCum.push(0); otherCum.push(0); return; }') > 0 &&
                 app74.indexOf('accProfit += returnSummary([m], member).total;') > 0 &&
                 app74.indexOf('series[i] - base - accProfit - accFlow') > 0 &&
-                app74.indexOf('accFlow += Number(r.flow) || 0;') > 0);
-            ok('源码：图例打开、准星报三条线读数、说明补了左右轴口径',
+                app74.indexOf('accFlow += Number(r.flow) || 0;') > 0 &&
+                app74.indexOf("flowCum.push(0); profitCum.push(0); otherCum.push(0); return;") > 0);
+            ok('源码：图例打开、说明补了口径（v1.41.88 堆叠说明按厚度比占比）',
                 app74.indexOf("legend: { display: true, position: 'bottom'") > 0 &&
-                app74.indexOf("parts.push(`${e.datasetLabel} ${mm(e.raw)}`)") > 0 &&
                 app74.indexOf('tac-note-line') > 0);
             // 独立演算：起点月归零；收益 100/200→累计 100/300；其他=变动−收益−净入金
             const cumCalc = ev(`(function(){
@@ -4375,6 +4374,76 @@ async function run() {
             ok('实测：点开/再点收起（含 aria-expanded），关一条后重数，全关则整条隐藏',
                 r.opened && r.ariaOpen === 'true' && r.closed &&
                 /1 条提醒/.test(r.afterDismiss || '') && r.stillWarn && r.allGone, rc);
+        }
+
+        // ---------- 76) v1.41.88：按钮归位 + 总资产图改三层堆叠 ----------
+        stage = '76';
+        console.log('\n--- stage 76：按钮归位 / 三层堆叠 ---');
+        {
+            const app76 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html76 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+
+            // 第一件：切换按钮搬进左列，压在图正上方
+            ok('HTML：chart-header 在 drill-chart-col 内、图表之上；右列日历独立标题',
+                html76.indexOf('<div class="drill-chart-col">') > 0 &&
+                html76.indexOf('<div class="drill-chart-col">') < html76.indexOf('<div class="chart-header">') &&
+                html76.indexOf('<div class="chart-header">') < html76.indexOf('<canvas id="drillChart"') &&
+                html76.indexOf('heatmap-col-head') > 0);
+            const h76 = ev(`(function(){
+                var col=document.querySelector('#view-reports .drill-chart-col');
+                var head=col && col.querySelector('.chart-header');
+                var canvas=col && col.querySelector('#drillChart');
+                var cal=document.querySelector('#view-reports .heatmap-col-head');
+                return JSON.stringify({
+                    headInCol: !!head,
+                    canvasInCol: !!canvas,
+                    headBeforeCanvas: !!(head&&canvas) && (head.compareDocumentPosition(canvas)&4)>0,
+                    calInCol: !!(cal && col && col.parentElement.querySelector('.heatmap-col') &&
+                                 col.parentElement.querySelector('.heatmap-col').contains(cal))
+                });
+            })()`);
+            const h = JSON.parse(h76 || '{}');
+            ok('实测：按钮头在左列内且在图之前，日历标题留在右列',
+                h.headInCol && h.canvasInCol && h.headBeforeCanvas && h.calInCol, h76);
+
+            // 第二件：三层堆叠 —— 边界值 + fill 到前一层 + 一根轴
+            ok('源码：三层边界线 + fill 到前一层（0/1/2），去掉右轴 y1',
+                app76.indexOf("label: '自己存的', data: layer1") > 0 &&
+                app76.indexOf("label: '投资赚的', data: layer2") > 0 &&
+                app76.indexOf("label: '其他', data: layer3") > 0 &&
+                app76.indexOf("fill: 'origin'") > 0 &&
+                app76.indexOf('fill: 0, tension: 0.3') > 0 &&
+                app76.indexOf('fill: 1, tension: 0.3') > 0 &&
+                app76.indexOf("y1: { position: 'right'") < 0);
+            ok('源码：tooltip / 准星报每层厚度（边界差），不是边界值',
+                app76.indexOf('const lower = e.datasetIndex > 0 ? layers[e.datasetIndex - 1][e.index] : 0;') > 0 &&
+                app76.indexOf('const thick = (lower === null || lower === undefined) ? e.raw : e.raw - lower;') > 0);
+            // 独立演算：三层边界与厚度；含「其他」为负的情况
+            const stackCalc = ev(`(function(){
+                try {
+                    var flow=[0,28000,28000], profit=[0,4000,10000], other=[0,2000,-3000];
+                    var l1=flow.slice();
+                    var l2=flow.map(function(v,i){return v+profit[i];});
+                    var l3=flow.map(function(v,i){return v+profit[i]+other[i];});
+                    function thick(i){
+                        return [
+                            l1[i],
+                            l2[i]-l1[i],
+                            l3[i]-l2[i]
+                        ];
+                    }
+                    return JSON.stringify({
+                        l3:l3, t0:thick(0), t2:thick(2),
+                        sumAt2: thick(2).reduce(function(a,b){return a+b;},0),
+                        deltaAt2: l3[2]
+                    });
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const s = JSON.parse(stackCalc || '{}');
+            ok('实测：三层边界累加=总资产变动；「其他」为负时厚度为负、总和仍等于边界',
+                s.l3 && s.l3.join(',') === '0,34000,35000' &&
+                s.t2 && s.t2.join(',') === '28000,10000,-3000' &&
+                s.sumAt2 === s.deltaAt2 && s.deltaAt2 === 35000, stackCalc);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
