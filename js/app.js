@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.89';
+const APP_VERSION = '1.41.90';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15893,15 +15893,15 @@ function renderTacChart(t) {
                     { label: '家底涨了', data: totalCum, yAxisID: 'y',
                       borderColor: '#0a84ff', backgroundColor: 'rgba(10,132,255,0.08)',
                       borderWidth: 2.5, fill: false, tension: 0.3, spanGaps: true,
-                      pointRadius: 2, pointHoverRadius: 5, pointBackgroundColor: '#0a84ff' },
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#0a84ff' },
                     { label: '投资赚的', data: profitCum, yAxisID: 'y',
                       borderColor: '#ff9f0a', backgroundColor: 'rgba(255,159,10,0.08)',
                       borderWidth: 2, borderDash: [6, 3], fill: false, tension: 0.3, spanGaps: true,
-                      pointRadius: 2, pointHoverRadius: 5, pointBackgroundColor: '#ff9f0a' },
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#ff9f0a' },
                     { label: '其他', data: otherCum, yAxisID: 'y',
                       borderColor: '#8e8e93', backgroundColor: 'rgba(142,142,147,0.08)',
                       borderWidth: 2, borderDash: [2, 3], fill: false, tension: 0.3, spanGaps: true,
-                      pointRadius: 2, pointHoverRadius: 5, pointBackgroundColor: '#8e8e93' },
+                      pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#8e8e93' },
                 ],
             },
             // 竖线准星 + 左右移动读数：三条线各报自己的累计值

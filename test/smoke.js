@@ -4420,6 +4420,9 @@ async function run() {
             ok('源码：tooltip / 准星各报自己累计值（不再报边界差）',
                 app76.indexOf('const lower = e.datasetIndex > 0 ? layers[e.datasetIndex - 1][e.index] : 0;') < 0 &&
                 app76.indexOf('parts.push(`${e.datasetLabel} ${mm(e.raw)}`)') > 0);
+            ok('源码：三条线去掉常驻小圆点（pointRadius:0），hover 点仍保留',
+                (app76.match(/pointRadius: 0, pointHoverRadius: 5/g) || []).length === 3 &&
+                app76.indexOf('pointRadius: 2,') < 0);
             // 独立演算：三条都从 0 起；其他=家底涨的−投资赚的；「其他」可负，但恒等式总成立
             const stackCalc = ev(`(function(){
                 try {
