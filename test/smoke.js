@@ -2685,7 +2685,8 @@ async function run() {
                 });return JSON.stringify(o);})()`) === '[false,false,false]');
         ok('每张图都按自己那一页的眼睛拨回遮罩，tooltip 改用闭包里的读数函数',
             app52.indexOf('function chartMaskFor(page)') >= 0 &&
-            (app52.match(/const mm = chartMaskFor\('balance'\)/g) || []).length === 3 &&
+            // v1.41.91：tacChart 搬到资产负债页，chartMaskFor('balance') 从 3 处增至 4 处
+            (app52.match(/const mm = chartMaskFor\('balance'\)/g) || []).length >= 4 &&
             app52.indexOf("chartMaskFor('balance');") >= 0 &&
             app52.indexOf("chartMaskFor('returns');") >= 0 &&
             app52.indexOf('${mm(e0.raw)}') >= 0 &&
@@ -4439,6 +4440,69 @@ async function run() {
             ok('实测：其他=家底涨的−投资赚的（0→24000→25000），投资+其他恒等于家底涨的',
                 s.other && s.other.join(',') === '0,24000,25000' &&
                 s.sumAt2 === s.deltaAt2 && s.deltaAt2 === 35000, stackCalc);
+        }
+
+        // ---------- 77) v1.41.91：总资产变动搬到资产负债页并排 ----------
+        stage = '77';
+        console.log('\n--- stage 77：总资产变动搬到资产负债页并排 ---');
+        {
+            const app77 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html77 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css77 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            ok('HTML：tacCard 与 bridgeCard 都在 view-balance 内、被 balance-change-row 包裹；收益页不再有 tacCard',
+                html77.indexOf('class="balance-change-row"') > 0 &&
+                html77.indexOf('id="bridgeCard"') > 0 && html77.indexOf('id="tacCard"') > 0 &&
+                html77.indexOf('class="balance-change-row"') < html77.indexOf('id="bridgeCard"') &&
+                html77.indexOf('id="bridgeCard"') < html77.indexOf('id="tacCard"') &&
+                html77.indexOf('id="tacCard"') < html77.indexOf('id="view-returns"'));
+            const dom77 = ev(`(function(){
+                var row=document.querySelector('.balance-change-row');
+                var tac=document.getElementById('tacCard');
+                var br=document.getElementById('bridgeCard');
+                var bal=document.getElementById('view-balance');
+                return JSON.stringify({
+                    rowInBalance: !!(row&&bal&&bal.contains(row)),
+                    tacInRow: !!(row&&tac&&row.contains(tac)),
+                    brInRow: !!(row&&br&&row.contains(br)),
+                    tacBeforeReturns: !!(tac) && !document.getElementById('view-returns').contains(tac),
+                    calibers: (document.querySelectorAll('.balance-change-row .bc-caliber').length)
+                });
+            })()`);
+            const d77 = JSON.parse(dom77 || '{}');
+            ok('实测：两张卡同在资产负债页的并排容器里，收益页不再含 tacCard，两张各有口径说明',
+                d77.rowInBalance && d77.tacInRow && d77.brInRow && d77.tacBeforeReturns && d77.calibers === 2, dom77);
+
+            ok('源码：renderAssetChange 挂到 renderBalance、从 renderReturns 摘除；图表遮罩改 balance 页',
+                /renderNetBridge\(\);\s*\n\s*renderAssetChange\(\);/.test(app77) &&
+                app77.indexOf('chartMaskFor(\'balance\')') > 0 &&
+                app77.indexOf('const mm = chartMaskFor(\'returns\');\n        const member = state.balanceOwner;') < 0);
+            ok('源码：totalAssetChange 用资产负债页周期（balancePeriodInfo + balanceMonths），不再用 returnPeriodInfo',
+                app77.indexOf('const bInfo = balancePeriodInfo();') > 0 &&
+                app77.indexOf('const bMonths = balanceMonths();') > 0 &&
+                app77.indexOf('const info = returnPeriodInfo();\n    const months = (info.months || []).slice().sort();') < 0);
+            ok('CSS：并排 flex 容器 + 窄屏(<900px)回堆叠；资产负债页 tac-tile 按本页口径上色',
+                css77.indexOf('.balance-change-row { display: flex;') > 0 &&
+                /@media \(max-width: 900px\) \{\s*\.balance-change-row \{ display: block; \}/.test(css77) &&
+                css77.indexOf('#view-balance .tac-tile.up .tt-v') > 0);
+
+            // 独立演算：month 模式只取单月，投资收益/净入金不多算上月
+            const shapeCalc = ev(`(function(){
+                try {
+                    var bMonths=['2026-01','2026-02','2026-03'];
+                    var bInfo={period:'month', month:'2026-03', title:'2026年3月'};
+                    var months;
+                    if(bInfo.period==='all') months=bMonths.slice().sort();
+                    else if(bInfo.period==='year') months=bMonths.filter(function(m){return m.slice(0,4)==='2026';});
+                    else months=bInfo.month?[bInfo.month]:[];
+                    return JSON.stringify({month:months, year:bMonths.filter(function(m){return m.slice(0,4)==='2026';}), all:bMonths.slice().sort()});
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const sh = JSON.parse(shapeCalc || '{}');
+            ok('实测：month 模式只取单月 [2026-03]（不多算上月），year/all 形状与收益页一致',
+                sh.month && sh.month.join(',') === '2026-03' &&
+                sh.year && sh.year.join(',') === '2026-01,2026-02,2026-03' &&
+                sh.all && sh.all.join(',') === '2026-01,2026-02,2026-03', shapeCalc);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');

@@ -4744,6 +4744,17 @@ table.bill-stats {
 }
 
 
+/* ===== v1.41.91：两个变动模块在资产负债页并排（扣负债 vs 含负债） ===== */
+.balance-change-row { display: flex; gap: 16px; align-items: flex-start; }
+.balance-change-row > .chart-card { flex: 1 1 0; min-width: 0; margin-bottom: 16px; }
+.bc-caliber {
+    font-size: 12px; color: var(--text-secondary); margin: 2px 0 10px;
+    padding: 6px 10px; border-radius: var(--radius-md); background: var(--bg-content);
+}
+@media (max-width: 900px) {
+    .balance-change-row { display: block; }
+}
+
 /* ---- 总资产变动 ---- */
 .tac-card { margin-bottom: 16px; }
 .tac-period { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
@@ -4854,6 +4865,12 @@ table.bill-stats {
 .returns-tone .tac-attr-col.attr-down .ta-v { color: var(--income-text); }
 #view-returns .breakdown-rate.income { color: var(--expense-text); }
 #view-returns .breakdown-rate.expense { color: var(--income-text); }
+
+/* v1.41.91：tacCard 搬到资产负债页后按本页口径上色（增加红/减少绿，同 bridge-row） */
+#view-balance .tac-tile.up .tt-v,
+#view-balance .tac-attr-col.attr-up .ta-v { color: var(--expense-text); }
+#view-balance .tac-tile.down .tt-v,
+#view-balance .tac-attr-col.attr-down .ta-v { color: var(--income-text); }
 
 
 /* ---- 投资收益顶部：一张卡里"金额 + 同一区间的收益率" ---- */

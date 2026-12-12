@@ -417,7 +417,9 @@
                         </div>
                     </div>
 
-                    <!-- 净资产变动桥：这个月的钱从哪儿来、到哪儿去 -->
+                    <!-- v1.41.91：两个变动模块并排——左「扣掉负债的真身家」、右「含负债的总盘子」，口径各写清楚 -->
+                    <div class="balance-change-row">
+                    <!-- 净资产变动桥：扣掉欠债后，这个月的钱从哪儿来、到哪儿去 -->
                     <div class="chart-card bridge-card hidden" id="bridgeCard">
                         <div class="chart-header">
                             <div class="drill-title-wrap">
@@ -425,6 +427,7 @@
                                 <span class="chart-subtitle" id="bridgeSubtitle"></span>
                             </div>
                         </div>
+                        <div class="bc-caliber">扣掉欠债 · 真正属于你的身家变化</div>
                         <!-- v1.41.63：等式化——「变动 = 结余 + 投资收益」一眼看懂；涨跌上色、带符号；旧的「增加/减少」大字行删掉 -->
                         <div class="bridge-hero" id="bridgeHero">
                             <div class="bridge-eq">
@@ -459,6 +462,30 @@
                                 <div class="bridge-note" id="bridgeNote"></div>
                             </div>
                         </details>
+                    </div>
+
+                    <!-- v1.41.91：总资产变动从收益页搬来，与净资产变动并排；含负债口径 -->
+                    <div class="chart-card tac-card hidden" id="tacCard">
+                        <div class="chart-header">
+                            <div class="drill-title-wrap">
+                                <h3>总资产变动 <span class="tac-period" id="tacPeriodLabel"></span></h3>
+                            </div>
+                            <div class="drill-toggle" id="tacTabs">
+                                <button class="gran-btn active" data-tac-tab="stats">区间统计</button>
+                                <button class="gran-btn" data-tac-tab="trend">变动趋势</button>
+                            </div>
+                        </div>
+                        <div class="bc-caliber">含负债 · 你名下所有资产的总盘子变化</div>
+                        <div class="tac-stats" id="tacStats"></div>
+                        <div class="tac-attr hidden" id="tacAttr"></div>
+                        <div class="tac-trend hidden">
+                            <div class="chart-container">
+                                <canvas id="tacChart"></canvas>
+                            </div>
+                            <div class="drill-chart-empty hidden" id="tacChartEmpty"></div>
+                        </div>
+                        <div class="tac-note" id="tacNote"></div>
+                    </div>
                     </div>
 
                     <div class="chart-card drill-card">
@@ -624,26 +651,6 @@
                             <canvas id="returnChart"></canvas>
                         </div>
                         <div class="drill-chart-empty hidden" id="returnChartEmpty"></div>
-                    </div>
-                    <div class="chart-card tac-card hidden" id="tacCard">
-                        <div class="chart-header">
-                            <div class="drill-title-wrap">
-                                <h3>总资产变动 <span class="tac-period" id="tacPeriodLabel"></span></h3>
-                            </div>
-                            <div class="drill-toggle" id="tacTabs">
-                                <button class="gran-btn active" data-tac-tab="stats">区间统计</button>
-                                <button class="gran-btn" data-tac-tab="trend">变动趋势</button>
-                            </div>
-                        </div>
-                        <div class="tac-stats" id="tacStats"></div>
-                        <div class="tac-attr hidden" id="tacAttr"></div>
-                        <div class="tac-trend hidden">
-                            <div class="chart-container">
-                                <canvas id="tacChart"></canvas>
-                            </div>
-                            <div class="drill-chart-empty hidden" id="tacChartEmpty"></div>
-                        </div>
-                        <div class="tac-note" id="tacNote"></div>
                     </div>
                     <div class="chart-card ret-cal-card hidden" id="retCalCard">
                         <div class="chart-header ret-cal-head">
@@ -1556,7 +1563,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.90').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.91').catch(() => {});
             });
         }
     </script>

@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.90';
+const APP_VERSION = '1.41.91';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9016,6 +9016,7 @@ function renderBalance() {
     renderBalanceMemberBar();
     renderFamilySummary();
     renderNetBridge();
+    renderAssetChange();   // v1.41.91：总资产变动从收益页搬来，与本页净资产变动并排
     renderLendingCard();
     updateNavBadges();
 }
@@ -15707,10 +15708,25 @@ function syncRetNoticeBar() {
 }
 
 // ==================== 总资产变动 ====================
-// 跟随页面顶部的 月报 / 年报 / 总：月份区间直接取 returnPeriodInfo()
+// v1.41.91：从收益页搬到资产负债页，时间跟随资产负债页的 月报 / 年报 / 全部。
+// ⚠️ 月份形状必须与原来的 returnPeriodInfo 完全一致（month 单月 / year 当年 / all 全部），
+// 否则 month 模式会把上月也算进来 → 投资收益、净入金都多算一个月。数据源换成余额月份。
 function totalAssetChange() {
-    const info = returnPeriodInfo();
-    const months = (info.months || []).slice().sort();
+    const bInfo = balancePeriodInfo();
+    const bMonths = balanceMonths();
+    let months, title;
+    if (bInfo.period === 'all') {
+        months = bMonths.slice().sort();
+        title = '全部';
+    } else if (bInfo.period === 'year') {
+        const y = state.balanceYear || new Date().getFullYear();
+        months = bMonths.filter(m => m.slice(0, 4) === String(y));
+        title = `${y}年`;
+    } else {
+        months = bInfo.month ? [bInfo.month] : [];
+        title = bInfo.title;
+    }
+    const info = { period: bInfo.period, title, months };
     const member = state.balanceOwner;
     const assetAt = (m) => {
         if (!m) return null;
@@ -15836,7 +15852,7 @@ function renderAssetChange() {
         : `<i class="fa-solid fa-circle-info"></i> "其他资产变动" = 期末 − 期初 − 净入金 − 投资收益。`
           + `它通常不等于 0，因为总资产里还包含：日常收支让现金 / 储蓄卡增减、`
           + `<b>还房贷或信用卡</b>（现金减少但净资产不变，所以只体现在这里）、以及没录到收益的账户变动。`
-          + `想看扣掉负债后的口径，用资产负债页的「净资产变动」，那里的"待核对"才是严格对账。`)
+          + `想看扣掉负债后的口径，看左边并排的「净资产变动」，那里的"待核对"才是严格对账。`)
         + `<span class="tac-note-line">「变动趋势」是三条线，都从起点 0 起：蓝＝家底一共涨了多少（总资产口径），橙＝其中投资赚的，灰＝其他（你自己挣来存进去的钱）。橙 + 灰 正好 = 蓝，三条共用一把尺子 —— 一眼看出涨的钱里多少是钱生钱、多少是自己弄来的。</span>`;
 
     if (showTrend) renderTacChart(t);
@@ -15847,8 +15863,8 @@ function renderTacChart(t) {
     if (!canvas) return;
     bindChartTouchGuard(canvas);
     const draw = () => {
-        // v1.41.86：这张图在收益页，先把遮罩拨回本页状态，读数用闭包带进 tooltip / 准星
-        const mm = chartMaskFor('returns');
+        // v1.41.91：这张图搬到资产负债页了，遮罩拨回 balance 页状态（原为 returns）
+        const mm = chartMaskFor('balance');
         const member = state.balanceOwner;
         // 起点那个月也画进去，才看得出"从哪儿变到哪儿"
         const keys = (t.openMonth && t.months.indexOf(t.openMonth) < 0)
@@ -15940,7 +15956,6 @@ function renderReturns() {
     moneyVisible = state.moneyVisibleByPage['returns'];  // 每页独立的眼睛：先按本页状态设定遮罩开关
     renderReturnSelectors();
     renderCaliberNote();
-    renderAssetChange();
     renderReturnCalendar();
 
     const info = returnPeriodInfo();
