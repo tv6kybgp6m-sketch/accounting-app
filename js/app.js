@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.91';
+const APP_VERSION = '1.41.92';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9015,10 +9015,221 @@ function renderBalance() {
     renderBalanceStats();
     renderBalanceMemberBar();
     renderFamilySummary();
-    renderNetBridge();
-    renderAssetChange();   // v1.41.91：总资产变动从收益页搬来，与本页净资产变动并排
+    renderFamilyChange();   // v1.41.92：家底变动单卡（含负债/扣负债切换，取代旧的两张卡）
     renderLendingCard();
     updateNavBadges();
+}
+
+// ==================== v1.41.92 家底变动（单卡 + 口径切换） ====================
+// 展示层合并、算法层分开：含负债走 totalAssetChange，扣负债走 netWorthBridge，
+// 两个口径各自算各自的三格，绝不混算。口径开关只是临时展示态，不落盘、不进云同步。
+let fcCaliber = 'gross';   // 'gross' 含负债(总资产) / 'net' 扣负债(净资产)
+
+function setFcCaliber(c) {
+    fcCaliber = (c === 'net') ? 'net' : 'gross';
+    document.querySelectorAll('#fcCaliber [data-fc-caliber]').forEach(b =>
+        b.classList.toggle('active', b.dataset.fcCaliber === fcCaliber));
+    renderFamilyChange();
+}
+
+// 当前口径下的一句话说明；detailRows 放口径专属细节（待核对/固定资产等）
+function fcData() {
+    const member = state.balanceOwner;
+    if (fcCaliber === 'net') {
+        // 扣负债：净资产变动桥（现成算法，不改）
+        const info = balancePeriodInfo();
+        const mp = netBridgeMonths(info);
+        if (!mp) return null;
+        const b = netWorthBridge(mp.cur, mp.prev, mp.range);
+        if (!b.closeKnown) return null;
+        const rest = b.unexplained + b.fixedMove;   // 剩下的 = 待核对 + 固定资产变动
+        return {
+            caliber: 'net', title: info.title, member,
+            open: b.open, close: b.close, total: b.delta,
+            self: b.saved, market: b.profit, rest,
+            selfLabel: '结余', selfSub: '收入 − 支出（自己攒的）',
+            marketLabel: '市场赚的', marketSub: '投资收益',
+            restLabel: '待核对 + 固定资产', restSub: b.balanced ? '对得上账' : '含未对上的差',
+            caliberNote: '扣掉欠债 · 真正属于你的身家变化',
+            detail: buildFcNetDetail(b),
+        };
+    }
+    // 含负债：总资产变动（现成算法，不改）
+    const t = totalAssetChange();
+    if (!t.months.length || t.delta === null) return null;
+    return {
+        caliber: 'gross', title: t.info.title, member,
+        open: t.open, close: t.close, total: t.delta,
+        self: t.flowKnown ? t.flow : null, market: t.profit, rest: t.other,
+        selfLabel: '净入金', selfSub: t.flowKnown ? '自己投进投资账户的钱' : '未录入净入金',
+        marketLabel: '市场赚的', marketSub: '投资收益',
+        restLabel: '其他资产变动', restSub: '日常收支 / 还贷 / 非投资账户',
+        caliberNote: '含负债 · 你名下所有资产的总盘子变化',
+        detail: null,
+    };
+}
+
+function buildFcNetDetail(b) {
+    const sign = v => maskMoneySigned(v);
+    const rows = [
+        { k: '结余（收入 − 支出）', v: b.saved, cls: b.saved >= 0 ? 'up' : 'down', note: `${sign(b.income)} 收 / ${maskMoney(b.expense)} 支` },
+    ];
+    if (b.fixedTouched && Math.abs(b.fixedMove) > 0.005) {
+        rows.push({ k: '固定资产市值变动', v: b.fixedMove, cls: b.fixedMove >= 0 ? 'up' : 'down', note: '房产 / 车辆期末减期初，不用另录收益' });
+    }
+    rows.push({ k: '待核对差额', v: b.unexplained, cls: b.balanced ? 'ok' : 'warn', note: b.balanced ? '两套记录对得上' : '可能有漏记流水或余额记错' });
+    return rows;
+}
+
+// 逐月三条线：家底涨的 / 自己弄来的 / 市场赚的（"剩下的"不画线，靠总额减出来）
+function fcSeries() {
+    const member = state.balanceOwner;
+    const info = balancePeriodInfo();
+    const mp = netBridgeMonths(info);
+    if (!mp) return { labels: [], total: [], self: [], market: [] };
+    const keys = [mp.prev].concat(mp.range.filter(m => m !== mp.prev));
+    const labels = [], total = [], self = [], market = [];
+    let baseNet = null, baseAsset = null, accSelf = 0, accMarket = 0;
+    keys.forEach((m, i) => {
+        const cat = balancesByCat(m, member);
+        const has = Object.keys(cat).length > 0;
+        const tt = has ? totalsFromCat(cat) : null;
+        if (i === 0) {
+            baseNet = tt ? tt.net : null;
+            baseAsset = tt ? tt.asset : null;
+            labels.push(m.replace('-', '年') + '月'); total.push(0); self.push(0); market.push(0);
+            return;
+        }
+        if (fcCaliber === 'net') {
+            const b = netWorthBridge(m, keys[i - 1]);
+            accSelf += b.saved;
+            accMarket += b.profit;
+            total.push(tt && baseNet !== null ? Math.round((tt.net - baseNet) * 100) / 100 : null);
+        } else {
+            const b = netWorthBridge(m, keys[i - 1]);
+            accMarket += returnSummary([m], member).total;
+            let flow = 0;
+            state.returns.forEach(r => {
+                if (!r.month || r.month !== m) return;
+                if (member !== 'all' && r.member !== member) return;
+                if (r.flow === undefined || r.flow === null || r.flow === '') return;
+                flow += Number(r.flow) || 0;
+            });
+            accSelf += flow;
+            total.push(tt && baseAsset !== null ? Math.round((tt.asset - baseAsset) * 100) / 100 : null);
+        }
+        self.push(Math.round(accSelf * 100) / 100);
+        market.push(Math.round(accMarket * 100) / 100);
+        labels.push(m.replace('-', '年') + '月');
+    });
+    return { labels, total, self, market };
+}
+
+function renderFamilyChange() {
+    const card = document.getElementById('familyChangeCard');
+    if (!card) return;
+    const d = fcData();
+    if (!d) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    document.getElementById('fcPeriod').textContent = `（${d.title}）`;
+    document.getElementById('fcCaliberNote').textContent = d.caliberNote;
+
+    // 一个总额
+    const hv = document.getElementById('fcTotal');
+    const tone = d.total > 0.005 ? 'up' : (d.total < -0.005 ? 'down' : '');
+    hv.className = 'fc-total ' + tone;
+    hv.textContent = !moneyVisible ? '****'
+        : (d.total < -0.005 ? '−' : '') + formatCurrency(Math.abs(d.total));
+    document.getElementById('fcRange').textContent = (d.open !== null && d.close !== null)
+        ? `${maskMoney(d.open)} → ${maskMoney(d.close)}` : '';
+
+    // 三格来源
+    const parts = document.getElementById('fcParts');
+    const part = (cls, label, val, sub) => {
+        const t = (val === null || val === undefined) ? '<span class="tac-na">—</span>'
+            : _esc(maskMoneySigned(val));
+        const dir = (val === null || val === undefined) ? '' : ((val > 0.005) ? ' up' : (val < -0.005 ? ' down' : ''));
+        return `<div class="fc-part ${cls}${dir}"><span class="fp-k">${_esc(label)}</span>`
+            + `<span class="fp-v">${t}</span><span class="fp-s">${_esc(sub)}</span></div>`;
+    };
+    parts.innerHTML = part('self', d.selfLabel, d.self, d.selfSub)
+        + part('market', d.marketLabel, d.market, d.marketSub)
+        + part('rest', d.restLabel, d.rest, d.restSub);
+
+    // 明细
+    const rows = document.getElementById('fcRows');
+    const note = document.getElementById('fcNote');
+    if (d.detail && d.detail.length) {
+        rows.innerHTML = d.detail.map(r => `<div class="bridge-row ${r.cls}">`
+            + `<span class="br-key">${_esc(r.k)}</span><span class="br-val">${maskMoneySigned(r.v)}</span>`
+            + (r.note ? `<span class="br-note">${_esc(r.note)}</span>` : '') + '</div>').join('');
+        note.innerHTML = `<i class="fa-solid fa-circle-info"></i> 口径说明：三格加起来＝家底变动；「${_esc(d.restLabel)}」是扣掉前两项后剩下的，不是算错。`;
+    } else {
+        rows.innerHTML = '';
+        note.innerHTML = `<i class="fa-solid fa-circle-info"></i> 口径说明：三格加起来＝总资产变动；「其他资产变动」含日常收支、还贷和非投资账户的变化，通常不为 0。`;
+    }
+    drawFcChart();
+}
+
+function drawFcChart() {
+    const canvas = document.getElementById('fcChart');
+    if (!canvas) return;
+    const s = fcSeries();
+    const empty = document.getElementById('fcChartEmpty');
+    if (s.labels.length < 2 || s.total.filter(v => v !== null).length < 2) {
+        if (empty) { empty.textContent = '这段时间只有不到两个月记了余额，看不出趋势'; empty.classList.remove('hidden'); }
+        if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
+        return;
+    }
+    if (empty) empty.classList.add('hidden');
+    if (typeof Chart === 'undefined') { loadChartLib().then(drawFcChart).catch(() => {}); return; }
+    if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
+    const palette = chartPalette();
+    // v1.41.92：这张图同步绘制、只在资产负债页调用，直接用当前 moneyVisible，
+    // 不调 chartMaskFor（它会按页重设全局，切口径时反而把 hero 的数字打成 ****）
+    const mm = moneyVisible ? formatCurrency : () => '****';
+    const wan = v => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v);
+    const ds = [
+        { label: '家底涨的', data: s.total, borderWidth: 2.5, tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
+        { label: '自己弄来的', data: s.self, borderWidth: 2, borderDash: [6, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
+        { label: '市场赚的', data: s.market, borderWidth: 2, borderDash: [2, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
+    ];
+    const paint = () => {
+        const cols = ['--viz-series-1', '--viz-series-6', '--viz-series-9'];
+        ds.forEach((d, i) => {
+            const probe = document.createElement('span');
+            probe.style.color = `var(${cols[i]})`; probe.style.display = 'none';
+            document.body.appendChild(probe);
+            const c = getComputedStyle(probe).color; probe.remove();
+            d.borderColor = c; d.backgroundColor = c; d.pointBackgroundColor = c;
+        });
+        charts.fc = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: { labels: s.labels, datasets: ds },
+            plugins: [chartCrosshairPlugin(entries => {
+                const parts = entries.filter(e => e.raw !== null && e.raw !== undefined)
+                    .map(e => `${e.datasetLabel} ${mm(e.raw)}`);
+                return parts.length ? `${entries[0].label}  ${parts.join(' · ')}` : '';
+            })],
+            options: {
+                ...chartReadOptions(), responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: true, position: 'bottom', labels: { color: palette.text, boxWidth: 12, font: { size: 10 } } },
+                    tooltip: { callbacks: { label: c => (c.raw === null || c.raw === undefined)
+                        ? `${c.dataset.label}: 该月未记余额` : `${c.dataset.label}: ${mm(c.raw)}` } },
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+                    y: { position: 'left', grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
+                },
+            },
+        });
+    };
+    paint();
+}
+
+function onFcDetailToggle() {
+    // 明细里没有 canvas 了，展开无需重画；留空函数给 ontoggle 用
 }
 
 // ==================== 净资产变动桥 ====================
@@ -13797,6 +14008,10 @@ function refreshAccountLists() {
 }
 
 function initBalanceListeners() {
+    // v1.41.92：家底变动的口径开关（含负债 / 扣负债）
+    document.querySelectorAll('#fcCaliber [data-fc-caliber]').forEach(btn => {
+        btn.addEventListener('click', () => setFcCaliber(btn.dataset.fcCaliber));
+    });
     document.querySelectorAll('[data-bal-period]').forEach(btn => {
         btn.addEventListener('click', () => {
             state.balancePeriod = btn.dataset.balPeriod;

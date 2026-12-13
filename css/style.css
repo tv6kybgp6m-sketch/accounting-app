@@ -4744,15 +4744,41 @@ table.bill-stats {
 }
 
 
-/* ===== v1.41.91：两个变动模块在资产负债页并排（扣负债 vs 含负债） ===== */
-.balance-change-row { display: flex; gap: 16px; align-items: flex-start; }
-.balance-change-row > .chart-card { flex: 1 1 0; min-width: 0; margin-bottom: 16px; }
+/* ===== v1.41.92：家底变动单卡——切口径只换数字，一样东西只显示一次 ===== */
+.fc-caliber { gap: 4px; }
 .bc-caliber {
     font-size: 12px; color: var(--text-secondary); margin: 2px 0 10px;
     padding: 6px 10px; border-radius: var(--radius-md); background: var(--bg-content);
 }
-@media (max-width: 900px) {
-    .balance-change-row { display: block; }
+.fc-hero { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
+.fc-total {
+    font-size: 30px; font-weight: 600; color: var(--text-primary); line-height: 1.15;
+    font-variant-numeric: tabular-nums; word-break: break-all;
+}
+.fc-total.up { color: var(--expense-text); }
+.fc-total.down { color: var(--income-text); }
+.fc-range { font-size: 12px; color: var(--text-muted); }
+.fc-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.fc-part {
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 12px; border-radius: var(--radius-md); background: var(--bg-content);
+    border-left: 3px solid transparent;
+}
+.fc-part.self { border-left-color: var(--viz-series-1); }
+.fc-part.market { border-left-color: var(--viz-series-6); }
+.fc-part.rest { border-left-color: var(--viz-series-9); }
+.fc-part .fp-k { font-size: 12px; color: var(--text-secondary); }
+.fc-part .fp-v {
+    font-size: 18px; font-weight: 600; color: var(--text-primary);
+    font-variant-numeric: tabular-nums; word-break: break-all;
+}
+.fc-part.up .fp-v { color: var(--expense-text); }
+.fc-part.down .fp-v { color: var(--income-text); }
+.fc-part .fp-s { font-size: 10px; color: var(--text-muted); }
+.fc-chart-wrap { margin-top: 4px; }
+@media (max-width: 640px) {
+    .fc-parts { grid-template-columns: 1fr; }
+    .fc-total { font-size: 26px; }
 }
 
 /* ---- 总资产变动 ---- */
