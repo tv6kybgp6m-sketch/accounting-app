@@ -4777,8 +4777,18 @@ table.bill-stats {
 .fc-part .fp-s { font-size: 10px; color: var(--text-muted); }
 .fc-chart-wrap { margin-top: 4px; }
 @media (max-width: 640px) {
-    .fc-parts { grid-template-columns: 1fr; }
     .fc-total { font-size: 26px; }
+}
+
+/* ===== v1.41.93：家底变动卡——手机三格同一行 + 折线图加高20% ===== */
+/* 折线图只加高这一张（家底变动卡内），不动通用 .chart-container 和别的图 */
+.fc-chart-wrap .chart-container { height: 240px; }
+@media (max-width: 640px) {
+    .fc-parts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .fc-part { padding: 8px 6px; gap: 3px; }
+    .fc-part .fp-k { font-size: 11px; line-height: 1.3; }
+    .fc-part .fp-v { font-size: 14px; }
+    .fc-part .fp-s { display: none; }
 }
 
 /* ---- 总资产变动 ---- */

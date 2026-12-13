@@ -4483,9 +4483,10 @@ async function run() {
                 app77.indexOf("chartMaskFor('balance');") > 0 &&
                 app77.indexOf("selfLabel: '净入金'") > 0 && app77.indexOf("restLabel: '其他资产变动'") > 0 &&
                 app77.indexOf("selfLabel: '结余'") > 0 && app77.indexOf("restLabel: '待核对 + 固定资产'") > 0);
-            ok('CSS：单卡三格 grid + 窄屏(<640px)回单列；口径开关复用 drill-toggle',
+            ok('CSS：单卡三格 grid + 手机(<640px)仍三列 + 折线图加高240px；口径开关复用 drill-toggle',
                 css77.indexOf('.fc-parts { display: grid; grid-template-columns: repeat(3') > 0 &&
-                /@media \(max-width: 640px\) \{\s*\.fc-parts \{ grid-template-columns: 1fr; \}/.test(css77));
+                /@media \(max-width: 640px\) \{[\s\S]*?\.fc-parts \{ grid-template-columns: repeat\(3/.test(css77) &&
+                css77.indexOf('.fc-chart-wrap .chart-container { height: 240px; }') > 0);
 
             // 独立演算：month 模式只取单月，投资收益/净入金不多算上月
             const shapeCalc = ev(`(function(){
