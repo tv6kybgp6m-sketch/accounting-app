@@ -424,18 +424,21 @@
                                 <h3>家底变动 <span class="chart-subtitle" id="fcPeriod"></span></h3>
                             </div>
                             <div class="drill-toggle" id="fcCaliber">
-                                <button class="gran-btn active" data-fc-caliber="gross">含负债</button>
-                                <button class="gran-btn" data-fc-caliber="net">扣负债</button>
+                                <button class="gran-btn active" data-fc-caliber="net">扣负债</button>
+                                <button class="gran-btn" data-fc-caliber="gross">含负债</button>
                             </div>
                         </div>
                         <div class="bc-caliber" id="fcCaliberNote">含负债 · 你名下所有资产的总盘子变化</div>
+                        <!-- v1.41.94：总额 + 来源格包一层，Mac 上并排同一行 -->
+                        <div class="fc-top">
                         <!-- 一个变动总额，涨跌上色 -->
                         <div class="fc-hero" id="fcHero">
                             <b class="fc-total" id="fcTotal">—</b>
                             <span class="fc-range" id="fcRange"></span>
                         </div>
-                        <!-- 三格来源：自己弄来的 / 市场赚的 / 剩下的，只列一次 -->
+                        <!-- 来源格：含负债=市场赚的/其他；扣负债=结余/市场赚的/待核对+固定资产 -->
                         <div class="fc-parts" id="fcParts"></div>
+                        </div>
                         <!-- 一张三条线：家底涨的 / 自己弄来的 / 市场赚的 -->
                         <div class="fc-chart-wrap">
                             <div class="chart-container">
@@ -1552,7 +1555,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.93').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.94').catch(() => {});
             });
         }
     </script>

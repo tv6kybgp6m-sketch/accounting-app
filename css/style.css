@@ -4791,6 +4791,14 @@ table.bill-stats {
     .fc-part .fp-s { display: none; }
 }
 
+/* ===== v1.41.94：净入金并入其他(含负债两格) + 默认扣负债 + Mac 总额与来源格同一行 ===== */
+/* 含负债只剩两格（市场赚的/其他），grid 按 2 列排；双类名压过手机端单类三列规则 */
+.fc-parts.fc-parts-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Mac（原生壳）：总额挪到下面，与来源格并排同一行；手机保持上下排不变 */
+html.mac-app #familyChangeCard .fc-top { display: flex; align-items: center; gap: 20px; }
+html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 0 0 auto; }
+html.mac-app #familyChangeCard .fc-parts { flex: 1 1 auto; margin-bottom: 0; }
+
 /* ---- 总资产变动 ---- */
 .tac-card { margin-bottom: 16px; }
 .tac-period { font-size: 13px; font-weight: 500; color: var(--text-secondary); }

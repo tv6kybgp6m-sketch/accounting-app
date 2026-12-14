@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.93';
+const APP_VERSION = '1.41.94';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9023,7 +9023,7 @@ function renderBalance() {
 // ==================== v1.41.92 家底变动（单卡 + 口径切换） ====================
 // 展示层合并、算法层分开：含负债走 totalAssetChange，扣负债走 netWorthBridge，
 // 两个口径各自算各自的三格，绝不混算。口径开关只是临时展示态，不落盘、不进云同步。
-let fcCaliber = 'gross';   // 'gross' 含负债(总资产) / 'net' 扣负债(净资产)
+let fcCaliber = 'net';   // v1.41.94 默认扣负债(净资产)；'gross' 含负债(总资产)
 
 function setFcCaliber(c) {
     fcCaliber = (c === 'net') ? 'net' : 'gross';
@@ -9055,15 +9055,18 @@ function fcData() {
         };
     }
     // 含负债：总资产变动（现成算法，不改）
+    // v1.41.94：净入金并入「其他」——用户平时不填净入金，单列一格恒为「—」没意义。
+    // 净入金本就是"除投资收益外自己弄来的钱"，归到「其他」口径自洽：其他 = 总资产变动 − 投资收益。
     const t = totalAssetChange();
     if (!t.months.length || t.delta === null) return null;
+    const otherMerged = t.other === null ? null : t.other + (t.flow || 0);
     return {
         caliber: 'gross', title: t.info.title, member,
         open: t.open, close: t.close, total: t.delta,
-        self: t.flowKnown ? t.flow : null, market: t.profit, rest: t.other,
-        selfLabel: '净入金', selfSub: t.flowKnown ? '自己投进投资账户的钱' : '未录入净入金',
+        self: null, market: t.profit, rest: otherMerged, hideSelf: true,
+        selfLabel: '', selfSub: '',
         marketLabel: '市场赚的', marketSub: '投资收益',
-        restLabel: '其他资产变动', restSub: '日常收支 / 还贷 / 非投资账户',
+        restLabel: '其他', restSub: '净入金 / 日常收支 / 还贷 / 非投资账户',
         caliberNote: '含负债 · 你名下所有资产的总盘子变化',
         detail: null,
     };
@@ -9081,15 +9084,16 @@ function buildFcNetDetail(b) {
     return rows;
 }
 
-// 逐月三条线：家底涨的 / 自己弄来的 / 市场赚的（"剩下的"不画线，靠总额减出来）
+// v1.41.94 逐月三条线：家底涨的 / 市场赚的 / 其他（其他 = 家底涨的 − 市场赚的）。
+// 去掉原「自己弄来的」（净入金/结余）那条线——用户平时不填，恒贴地没意义；两种口径统一这三条。
 function fcSeries() {
     const member = state.balanceOwner;
     const info = balancePeriodInfo();
     const mp = netBridgeMonths(info);
-    if (!mp) return { labels: [], total: [], self: [], market: [] };
+    if (!mp) return { labels: [], total: [], market: [], other: [] };
     const keys = [mp.prev].concat(mp.range.filter(m => m !== mp.prev));
-    const labels = [], total = [], self = [], market = [];
-    let baseNet = null, baseAsset = null, accSelf = 0, accMarket = 0;
+    const labels = [], total = [], market = [], other = [];
+    let baseNet = null, baseAsset = null, accMarket = 0;
     keys.forEach((m, i) => {
         const cat = balancesByCat(m, member);
         const has = Object.keys(cat).length > 0;
@@ -9097,32 +9101,22 @@ function fcSeries() {
         if (i === 0) {
             baseNet = tt ? tt.net : null;
             baseAsset = tt ? tt.asset : null;
-            labels.push(m.replace('-', '年') + '月'); total.push(0); self.push(0); market.push(0);
+            labels.push(m.replace('-', '年') + '月'); total.push(0); market.push(0); other.push(0);
             return;
         }
-        if (fcCaliber === 'net') {
-            const b = netWorthBridge(m, keys[i - 1]);
-            accSelf += b.saved;
-            accMarket += b.profit;
-            total.push(tt && baseNet !== null ? Math.round((tt.net - baseNet) * 100) / 100 : null);
-        } else {
-            const b = netWorthBridge(m, keys[i - 1]);
-            accMarket += returnSummary([m], member).total;
-            let flow = 0;
-            state.returns.forEach(r => {
-                if (!r.month || r.month !== m) return;
-                if (member !== 'all' && r.member !== member) return;
-                if (r.flow === undefined || r.flow === null || r.flow === '') return;
-                flow += Number(r.flow) || 0;
-            });
-            accSelf += flow;
-            total.push(tt && baseAsset !== null ? Math.round((tt.asset - baseAsset) * 100) / 100 : null);
-        }
-        self.push(Math.round(accSelf * 100) / 100);
-        market.push(Math.round(accMarket * 100) / 100);
+        accMarket += (fcCaliber === 'net')
+            ? netWorthBridge(m, keys[i - 1]).profit
+            : returnSummary([m], member).total;
+        const tv = (fcCaliber === 'net')
+            ? (tt && baseNet !== null ? Math.round((tt.net - baseNet) * 100) / 100 : null)
+            : (tt && baseAsset !== null ? Math.round((tt.asset - baseAsset) * 100) / 100 : null);
+        const mv = Math.round(accMarket * 100) / 100;
+        total.push(tv);
+        market.push(mv);
+        other.push(tv === null ? null : Math.round((tv - mv) * 100) / 100);
         labels.push(m.replace('-', '年') + '月');
     });
-    return { labels, total, self, market };
+    return { labels, total, market, other };
 }
 
 function renderFamilyChange() {
@@ -9146,15 +9140,18 @@ function renderFamilyChange() {
     // 三格来源
     const parts = document.getElementById('fcParts');
     const part = (cls, label, val, sub) => {
+        // v1.41.94：正数不加「+」号（红色由 .up 控制），负数沿用 formatCurrency 的「-」号
         const t = (val === null || val === undefined) ? '<span class="tac-na">—</span>'
-            : _esc(maskMoneySigned(val));
+            : _esc(maskMoney(val));
         const dir = (val === null || val === undefined) ? '' : ((val > 0.005) ? ' up' : (val < -0.005 ? ' down' : ''));
         return `<div class="fc-part ${cls}${dir}"><span class="fp-k">${_esc(label)}</span>`
             + `<span class="fp-v">${t}</span><span class="fp-s">${_esc(sub)}</span></div>`;
     };
-    parts.innerHTML = part('self', d.selfLabel, d.self, d.selfSub)
+    // 含负债口径隐藏净入金格（已并入「其他」），只显示市场赚的 / 其他
+    parts.innerHTML = (d.hideSelf ? '' : part('self', d.selfLabel, d.self, d.selfSub))
         + part('market', d.marketLabel, d.market, d.marketSub)
         + part('rest', d.restLabel, d.rest, d.restSub);
+    parts.classList.toggle('fc-parts-2', !!d.hideSelf);
 
     // 明细
     const rows = document.getElementById('fcRows');
@@ -9191,8 +9188,8 @@ function drawFcChart() {
     const wan = v => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v);
     const ds = [
         { label: '家底涨的', data: s.total, borderWidth: 2.5, tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
-        { label: '自己弄来的', data: s.self, borderWidth: 2, borderDash: [6, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
-        { label: '市场赚的', data: s.market, borderWidth: 2, borderDash: [2, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
+        { label: '市场赚的', data: s.market, borderWidth: 2, borderDash: [6, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
+        { label: '其他', data: s.other, borderWidth: 2, borderDash: [2, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
     ];
     const paint = () => {
         const cols = ['--viz-series-1', '--viz-series-6', '--viz-series-9'];

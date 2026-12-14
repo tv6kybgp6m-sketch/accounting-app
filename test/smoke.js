@@ -4462,16 +4462,20 @@ async function run() {
                 var card=document.getElementById('familyChangeCard');
                 var bal=document.getElementById('view-balance');
                 var sw=document.querySelectorAll('#fcCaliber [data-fc-caliber]');
+                var active=document.querySelector('#fcCaliber .active');
                 return JSON.stringify({
                     cardInBalance: !!(card&&bal&&bal.contains(card)),
                     switches: sw.length,
+                    firstCaliber: sw.length?sw[0].dataset.fcCaliber:'',
+                    activeDefault: active?active.dataset.fcCaliber:'',
                     caliberNote: document.getElementById('fcCaliberNote') ? document.getElementById('fcCaliberNote').textContent : ''
                 });
             })()`);
             const d77 = JSON.parse(dom77 || '{}');
-            ok('实测：单卡在资产负债页内、口径开关两项、默认口径说明写明含负债',
+            ok('实测：单卡在资产负债页内、口径开关两项、v1.41.94 默认扣负债（第一项为 net 且默认高亮）',
                 d77.cardInBalance && d77.switches === 2 &&
-                d77.caliberNote.indexOf('含负债') >= 0, dom77);
+                d77.firstCaliber === 'net' && d77.activeDefault === 'net' &&
+                d77.caliberNote.indexOf('扣掉欠债') >= 0, dom77);
 
             ok('源码：renderBalance 挂 renderFamilyChange、口径切换 setFcCaliber；两套算法分开（gross→totalAssetChange / net→netWorthBridge）',
                 app77.indexOf('renderFamilyChange();   // v1.41.92') > 0 &&
@@ -4479,14 +4483,22 @@ async function run() {
                 app77.indexOf("c === 'net') ? 'net' : 'gross'") > 0 &&
                 app77.indexOf('const t = totalAssetChange();') > 0 &&
                 app77.indexOf('const b = netWorthBridge(mp.cur, mp.prev, mp.range);') > 0);
-            ok('源码：单卡遮罩用 balance 页；三格标签随口径切换（含负债净入金/其他资产变动，扣负债结余/待核对）',
+            ok('源码 v1.41.94：默认扣负债(let fcCaliber = net)；含负债净入金并入其他(hideSelf)+折线图第三条换成其他；数字正数不带+号',
+                app77.indexOf("let fcCaliber = 'net'") > 0 &&
+                app77.indexOf('hideSelf: true') > 0 && app77.indexOf('restLabel: \'其他\'') > 0 &&
+                app77.indexOf('const otherMerged') > 0 &&
+                app77.indexOf("{ label: '其他', data: s.other") > 0 &&
+                app77.indexOf('app77_never') < 0 &&
+                /const t = \(val === null \|\| val === undefined\) \? '<span class="tac-na">—<\/span>'\s*: _esc\(maskMoney\(val\)\)/.test(app77));
+            ok('源码：单卡遮罩用 balance 页；扣负债三格标签（结余/待核对）仍在',
                 app77.indexOf("chartMaskFor('balance');") > 0 &&
-                app77.indexOf("selfLabel: '净入金'") > 0 && app77.indexOf("restLabel: '其他资产变动'") > 0 &&
                 app77.indexOf("selfLabel: '结余'") > 0 && app77.indexOf("restLabel: '待核对 + 固定资产'") > 0);
-            ok('CSS：单卡三格 grid + 手机(<640px)仍三列 + 折线图加高240px；口径开关复用 drill-toggle',
+            ok('CSS：单卡三格 grid + 手机(<640px)三列 + 折线图加高240px + 两格(.fc-parts-2) + Mac 总额同行',
                 css77.indexOf('.fc-parts { display: grid; grid-template-columns: repeat(3') > 0 &&
                 /@media \(max-width: 640px\) \{[\s\S]*?\.fc-parts \{ grid-template-columns: repeat\(3/.test(css77) &&
-                css77.indexOf('.fc-chart-wrap .chart-container { height: 240px; }') > 0);
+                css77.indexOf('.fc-chart-wrap .chart-container { height: 240px; }') > 0 &&
+                css77.indexOf('.fc-parts.fc-parts-2 { grid-template-columns: repeat(2') > 0 &&
+                css77.indexOf('html.mac-app #familyChangeCard .fc-top { display: flex;') > 0);
 
             // 独立演算：month 模式只取单月，投资收益/净入金不多算上月
             const shapeCalc = ev(`(function(){
@@ -4521,28 +4533,38 @@ async function run() {
                     state.balances=[bal('x1','2026-08',100000),bal('x2','2026-09',120000)];
                     state.returns=[]; state.transactions=[];
                     renderFamilyChange();
-                    var g={total:document.getElementById('fcTotal').textContent,
-                           parts:document.getElementById('fcParts').textContent.replace(/\\s+/g,' ').trim(),
-                           note:document.getElementById('fcCaliberNote').textContent};
-                    setFcCaliber('net');
-                    var n={total:document.getElementById('fcTotal').textContent,
-                           parts:document.getElementById('fcParts').textContent.replace(/\\s+/g,' ').trim(),
-                           note:document.getElementById('fcCaliberNote').textContent};
+                    function snap(){
+                        var parts=document.getElementById('fcParts');
+                        var ks=[].map.call(parts.querySelectorAll('.fp-k'),function(e){return e.textContent;});
+                        var vs=[].map.call(parts.querySelectorAll('.fp-v'),function(e){return e.textContent;});
+                        return {total:document.getElementById('fcTotal').textContent,
+                                keys:ks, vals:vs,
+                                note:document.getElementById('fcCaliberNote').textContent,
+                                cells:ks.length,
+                                plus:vs.some(function(v){return v.indexOf('+')>=0;}),
+                                two:parts.classList.contains('fc-parts-2')};
+                    }
+                    var n=snap();
+                    var active0=document.querySelector('#fcCaliber .active');
+                    var label0=active0?active0.dataset.fcCaliber:'';
+                    setFcCaliber('gross');
+                    var g=snap();
                     var active=document.querySelector('#fcCaliber .active');
                     var label=active?active.dataset.fcCaliber:'';
-                    setFcCaliber('gross');
-                    return JSON.stringify({g:g,n:n,label:label});
+                    return JSON.stringify({g:g,n:n,label0:label0,label:label});
                 } catch(err){ return JSON.stringify({err:String(err)}); }
             })()`);
             const r78 = JSON.parse(render78 || '{}');
-            ok('实测：含负债口径渲染出总额 20000 与三格（净入金/投资收益/其他）',
-                !r78.err && r78.g && r78.g.total === '20000' &&
-                r78.g.parts.indexOf('净入金') >= 0 && r78.g.parts.indexOf('市场赚的') >= 0 &&
-                r78.g.parts.indexOf('其他资产变动') >= 0, render78);
-            ok('实测：切到扣负债口径后总额可变、三格换成结余/待核对、按钮高亮 net，说明同步切换',
-                !r78.err && r78.n && r78.label === 'net' &&
-                r78.n.parts.indexOf('结余') >= 0 && r78.n.parts.indexOf('待核对') >= 0 &&
+            ok('实测 v1.41.94：默认扣负债——三格结余/待核对、按钮高亮 net、说明扣掉欠债、正数不带+号',
+                !r78.err && r78.n && r78.label0 === 'net' &&
+                r78.n.total === '20000' && r78.n.cells === 3 && !r78.n.plus &&
+                r78.n.keys.indexOf('结余') >= 0 && r78.n.keys.indexOf('待核对 + 固定资产') >= 0 &&
                 r78.n.note.indexOf('扣掉欠债') >= 0, render78);
+            ok('实测：切到含负债口径后变两格（市场赚的/其他）、净入金已并入其他、按钮高亮 gross',
+                !r78.err && r78.g && r78.label === 'gross' &&
+                r78.g.cells === 2 && r78.g.two === true &&
+                r78.g.keys.indexOf('净入金') < 0 && r78.g.keys.indexOf('市场赚的') >= 0 &&
+                r78.g.keys.indexOf('其他') >= 0, render78);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
