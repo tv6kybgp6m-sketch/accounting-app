@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.94';
+const APP_VERSION = '1.41.95';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9126,7 +9126,7 @@ function renderFamilyChange() {
     if (!d) { card.classList.add('hidden'); return; }
     card.classList.remove('hidden');
     document.getElementById('fcPeriod').textContent = `（${d.title}）`;
-    document.getElementById('fcCaliberNote').textContent = d.caliberNote;
+    // v1.41.95：口径说明那行已删，靠顶部「扣负债/含负债」开关区分，不再写 caliberNote
 
     // 一个总额
     const hv = document.getElementById('fcTotal');
@@ -9192,12 +9192,11 @@ function drawFcChart() {
         { label: '其他', data: s.other, borderWidth: 2, borderDash: [2, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
     ];
     const paint = () => {
-        const cols = ['--viz-series-1', '--viz-series-6', '--viz-series-9'];
+        // v1.41.95：以前读 --viz-series-*，但那几个变量从没定义过、注入失败就回落成黑白。
+        // 写死固定鲜艳色，Mac 原生壳和手机都稳定彩色，不再依赖外部注入。
+        const cols = ['#3b82f6', '#f59e0b', '#10b981'];   // 蓝=家底涨的 橙=市场赚的 绿=其他
         ds.forEach((d, i) => {
-            const probe = document.createElement('span');
-            probe.style.color = `var(${cols[i]})`; probe.style.display = 'none';
-            document.body.appendChild(probe);
-            const c = getComputedStyle(probe).color; probe.remove();
+            const c = cols[i];
             d.borderColor = c; d.backgroundColor = c; d.pointBackgroundColor = c;
         });
         charts.fc = new Chart(canvas.getContext('2d'), {
@@ -15905,17 +15904,22 @@ function syncRetNoticeBar() {
     const warn = document.getElementById('retCheckWarn');
     const missing = document.getElementById('retMissingCard');
     const caliber = document.getElementById('caliberNote');
+    // v1.41.95：口径那行（retScope）收进折叠区，但它是常驻说明、不算「提醒条数」，
+    // 只在没有其它提醒时给一条中性入口文案，保证收进去后仍点得开。
+    const scope = document.getElementById('retScope');
+    const scopeShown = !!(scope && scope.textContent.trim());
     const shown = [warn, missing, caliber].filter(el => el && !el.classList.contains('hidden'));
-    if (!shown.length) { box.classList.add('hidden'); return; }
+    if (!shown.length && !scopeShown) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
     const hasWarn = warn && !warn.classList.contains('hidden');
     box.classList.toggle('has-warn', !!hasWarn);
     const text = document.getElementById('retNoticeText');
     if (text) {
         // 要紧的那条露一句原文，其余只报条数 —— 折叠后第一眼仍看得出轻重
-        text.textContent = hasWarn
-            ? `收益和余额对不上 · ${shown.length} 条提醒，点开看`
-            : `有 ${shown.length} 条提醒要看，点开看`;
+        text.textContent = shown.length
+            ? (hasWarn ? `收益和余额对不上 · ${shown.length} 条提醒，点开看`
+                       : `有 ${shown.length} 条提醒要看，点开看`)
+            : '口径说明，点开看';
     }
 }
 

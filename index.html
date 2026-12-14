@@ -428,7 +428,7 @@
                                 <button class="gran-btn" data-fc-caliber="gross">含负债</button>
                             </div>
                         </div>
-                        <div class="bc-caliber" id="fcCaliberNote">含负债 · 你名下所有资产的总盘子变化</div>
+                        <!-- v1.41.95：口径说明那行已删，靠顶部开关区分；整卡文字居中 -->
                         <!-- v1.41.94：总额 + 来源格包一层，Mac 上并排同一行 -->
                         <div class="fc-top">
                         <!-- 一个变动总额，涨跌上色 -->
@@ -595,7 +595,6 @@
                     <div class="bal-member-bar" id="retMemberBar"></div>
                     </div>
                     <div class="report-summary ret-sum" id="retSummary"></div>
-                    <div class="ret-scope" id="retScope"></div>
                     <!-- v1.41.87：三条提醒收成一行折叠条，手机和 Mac 共用。三块内容原样不动，只在此外包一层 -->
                     <div class="ret-notices hidden" id="retNotices">
                         <button class="rn-summary" id="retNoticesToggle" type="button" aria-expanded="false" onclick="toggleRetNotices()">
@@ -604,6 +603,8 @@
                             <i class="fa-solid fa-chevron-down rn-caret" id="retNoticeCaret"></i>
                         </button>
                         <div class="rn-body hidden" id="retNoticesBody">
+                            <!-- v1.41.95：口径那行小字（含本金未知提醒/调整开关）也收进折叠条，手机上不再单独占一行 -->
+                            <div class="ret-scope" id="retScope"></div>
                             <div class="ret-check hidden" id="retCheckWarn"></div>
                             <div class="ret-missing hidden" id="retMissingCard"></div>
                             <div class="caliber-note" id="caliberNote">
@@ -1555,7 +1556,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.94').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.95').catch(() => {});
             });
         }
     </script>

@@ -4314,21 +4314,23 @@ async function run() {
             const html75 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
             const css75 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
 
-            ok('HTML：三块提醒包进折叠条 body，摘要按钮在外，三块 id 都保留',
+            ok('HTML：三块提醒 + 口径行(retScope)都包进折叠条 body，摘要按钮在外，各 id 都保留',
                 html75.indexOf('id="retNotices"') > 0 &&
                 html75.indexOf('id="retNoticesToggle"') > 0 &&
                 html75.indexOf('id="retNoticesBody"') > 0 &&
-                html75.indexOf('id="retNoticesBody"') < html75.indexOf('id="retCheckWarn"') &&
+                html75.indexOf('id="retNoticesBody"') < html75.indexOf('id="retScope"') &&
+                html75.indexOf('id="retScope"') < html75.indexOf('id="retCheckWarn"') &&
                 html75.indexOf('id="retCheckWarn"') < html75.indexOf('id="retMissingCard"') &&
                 html75.indexOf('id="retMissingCard"') < html75.indexOf('id="caliberNote"') &&
                 html75.indexOf('onclick="toggleRetNotices()"') > 0);
-            ok('源码：汇总在 renderReturns 末尾调用，关口径后也重算；三块原逻辑未动',
+            ok('源码：汇总在 renderReturns 末尾调用，关口径后也重算；三块原逻辑未动，v1.41.95 口径行纳入计数',
                 app75.indexOf('function syncRetNoticeBar()') > 0 &&
                 app75.indexOf('function toggleRetNotices()') > 0 &&
                 app75.indexOf('    syncRetNoticeBar();   // v1.41.87：三块都渲染完了再数条数、定轻重') > 0 &&
                 app75.indexOf('    syncRetNoticeBar();   // v1.41.87：关掉一条后汇总条要跟着重数') > 0 &&
                 app75.indexOf('const shown = [warn, missing, caliber].filter(el => el && !el.classList.contains(\'hidden\'));') > 0 &&
-                app75.indexOf('text.textContent = hasWarn') > 0);
+                app75.indexOf('const scopeShown = !!(scope && scope.textContent.trim());') > 0 &&
+                app75.indexOf('text.textContent = shown.length') > 0);
             ok('CSS：摘要行 44px 点击区、箭头展开旋转、有告警时转警示黄（手机 Mac 同一套）',
                 /\.rn-summary \{[^}]*min-height: 44px;/.test(css75) &&
                 /\.ret-notices\.open \.rn-caret \{[^}]*rotate\(180deg\)/.test(css75) &&
@@ -4345,10 +4347,17 @@ async function run() {
                     var txt=document.getElementById('retNoticeText');
                     var body=document.getElementById('retNoticesBody');
                     var out={};
+                    // v1.41.95：口径行(retScope)收进来了，先清空它，才能测「全隐藏整条藏」的老语义
+                    var scope=document.getElementById('retScope');
+                    if(scope) scope.textContent='';
                     // ① 三条全隐藏 → 整条藏
                     warn.classList.add('hidden'); missing.classList.add('hidden'); caliber.classList.add('hidden');
                     syncRetNoticeBar(); out.noneHidden = box.classList.contains('hidden');
-                    // ② 只露口径 → 整条显示、普通色、文案报 1 条
+                    // ⑦ v1.41.95：只留口径行（无其它提醒）→ 整条显示中性入口文案、不算提醒条数
+                    if(scope) scope.innerHTML='<span class="rsl-tag">口径</span>';
+                    syncRetNoticeBar(); out.scopeOnly = !box.classList.contains('hidden') && /口径说明/.test(txt.textContent);
+                    if(scope) scope.textContent='';
+                    // ② 只露 caliberNote 提醒 → 整条显示、普通色、文案报 1 条
                     caliber.classList.remove('hidden'); syncRetNoticeBar();
                     out.oneShown = !box.classList.contains('hidden');
                     out.oneText = txt.textContent; out.oneNoWarn = !box.classList.contains('has-warn');
@@ -4370,8 +4379,8 @@ async function run() {
                 } catch(e){ return JSON.stringify({err:String(e)}); }
             })()`);
             const r = JSON.parse(rc || '{}');
-            ok('实测：全隐藏→整条藏；露一条→显示且报数；有记错→转黄并露关键句',
-                r.noneHidden && r.oneShown && r.oneNoWarn && /1 条提醒/.test(r.oneText || '') &&
+            ok('实测：全隐藏→整条藏；只剩口径行→中性入口文案不算提醒；露一条→报数；有记错→转黄',
+                r.noneHidden && r.scopeOnly && r.oneShown && r.oneNoWarn && /1 条提醒/.test(r.oneText || '') &&
                 r.warnColor && /收益和余额对不上/.test(r.warnText || '') && /2 条提醒/.test(r.warnText || ''), rc);
             ok('实测：点开/再点收起（含 aria-expanded），关一条后重数，全关则整条隐藏',
                 r.opened && r.ariaOpen === 'true' && r.closed &&
@@ -4468,14 +4477,16 @@ async function run() {
                     switches: sw.length,
                     firstCaliber: sw.length?sw[0].dataset.fcCaliber:'',
                     activeDefault: active?active.dataset.fcCaliber:'',
-                    caliberNote: document.getElementById('fcCaliberNote') ? document.getElementById('fcCaliberNote').textContent : ''
+                    caliberGone: !document.getElementById('fcCaliberNote'),
+                    heroColumn: (function(){ var h=document.getElementById('fcHero'); return !!(h&&getComputedStyle(h).flexDirection==='column'); })(),
+                    centered: (function(){ var c=document.getElementById('familyChangeCard'); return !!(c&&getComputedStyle(c).textAlign==='center'); })()
                 });
             })()`);
             const d77 = JSON.parse(dom77 || '{}');
-            ok('实测：单卡在资产负债页内、口径开关两项、v1.41.94 默认扣负债（第一项为 net 且默认高亮）',
+            ok('实测：单卡在资产负债页内、口径开关两项、v1.41.95 默认扣负债（第一项 net 高亮）、口径说明已删、整卡居中、区间竖排',
                 d77.cardInBalance && d77.switches === 2 &&
                 d77.firstCaliber === 'net' && d77.activeDefault === 'net' &&
-                d77.caliberNote.indexOf('扣掉欠债') >= 0, dom77);
+                d77.caliberGone && d77.centered && d77.heroColumn, dom77);
 
             ok('源码：renderBalance 挂 renderFamilyChange、口径切换 setFcCaliber；两套算法分开（gross→totalAssetChange / net→netWorthBridge）',
                 app77.indexOf('renderFamilyChange();   // v1.41.92') > 0 &&
@@ -4499,6 +4510,14 @@ async function run() {
                 css77.indexOf('.fc-chart-wrap .chart-container { height: 240px; }') > 0 &&
                 css77.indexOf('.fc-parts.fc-parts-2 { grid-template-columns: repeat(2') > 0 &&
                 css77.indexOf('html.mac-app #familyChangeCard .fc-top { display: flex;') > 0);
+            ok('v1.41.95：折线图写死鲜艳色(不依赖未定义的 viz-series)、整卡居中+区间竖排、口径说明已删、retScope 收进折叠条',
+                app77.indexOf("const cols = ['#3b82f6', '#f59e0b', '#10b981']") > 0 &&
+                app77.indexOf("// v1.41.95：口径说明那行已删") > 0 &&
+                html77.indexOf('id="fcCaliberNote"') < 0 &&
+                html77.indexOf('id="retNoticesBody"') < html77.indexOf('id="retScope"') &&
+                css77.indexOf('#familyChangeCard { text-align: center; }') > 0 &&
+                /#familyChangeCard \.fc-hero \{[\s\S]*?flex-direction: column/.test(css77) &&
+                css77.indexOf('.ret-notices .ret-scope { margin: 0 0 10px; }') > 0);
 
             // 独立演算：month 模式只取单月，投资收益/净入金不多算上月
             const shapeCalc = ev(`(function(){
@@ -4539,7 +4558,6 @@ async function run() {
                         var vs=[].map.call(parts.querySelectorAll('.fp-v'),function(e){return e.textContent;});
                         return {total:document.getElementById('fcTotal').textContent,
                                 keys:ks, vals:vs,
-                                note:document.getElementById('fcCaliberNote').textContent,
                                 cells:ks.length,
                                 plus:vs.some(function(v){return v.indexOf('+')>=0;}),
                                 two:parts.classList.contains('fc-parts-2')};
@@ -4558,8 +4576,7 @@ async function run() {
             ok('实测 v1.41.94：默认扣负债——三格结余/待核对、按钮高亮 net、说明扣掉欠债、正数不带+号',
                 !r78.err && r78.n && r78.label0 === 'net' &&
                 r78.n.total === '20000' && r78.n.cells === 3 && !r78.n.plus &&
-                r78.n.keys.indexOf('结余') >= 0 && r78.n.keys.indexOf('待核对 + 固定资产') >= 0 &&
-                r78.n.note.indexOf('扣掉欠债') >= 0, render78);
+                r78.n.keys.indexOf('结余') >= 0 && r78.n.keys.indexOf('待核对 + 固定资产') >= 0, render78);
             ok('实测：切到含负债口径后变两格（市场赚的/其他）、净入金已并入其他、按钮高亮 gross',
                 !r78.err && r78.g && r78.label === 'gross' &&
                 r78.g.cells === 2 && r78.g.two === true &&

@@ -4799,6 +4799,29 @@ html.mac-app #familyChangeCard .fc-top { display: flex; align-items: center; gap
 html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 0 0 auto; }
 html.mac-app #familyChangeCard .fc-parts { flex: 1 1 auto; margin-bottom: 0; }
 
+/* ===== v1.41.95：家底变动整卡文字居中 + 区间挪到总额下面 + 折线图固定鲜艳色 + 口径提醒收进折叠条 ===== */
+/* 整卡文字居中：标题、开关、总额、区间、三格、明细统一居中 */
+#familyChangeCard { text-align: center; }
+#familyChangeCard .chart-header { justify-content: center; flex-wrap: wrap; gap: 8px 12px; }
+#familyChangeCard .drill-title-wrap { justify-content: center; }
+#familyChangeCard .fc-hero {
+    flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+/* 区间在总额正下方，不再并排 */
+#familyChangeCard .fc-range { display: block; margin-top: 2px; }
+/* 三格内部居中 */
+#familyChangeCard .fc-part { align-items: center; text-align: center; }
+/* 三格左边框写死鲜艳色（不依赖未定义的 --viz-series-*） */
+#familyChangeCard .fc-part.market { border-left-color: #f59e0b; }
+#familyChangeCard .fc-part.rest { border-left-color: #10b981; }
+#familyChangeCard .fc-part.self { border-left-color: #3b82f6; }
+/* 明细行居中 */
+#familyChangeCard .bridge-rows { text-align: center; }
+#familyChangeCard .bridge-row { justify-content: center; }
+#familyChangeCard .bridge-note { text-align: center; }
+/* 口径那行收进折叠条后：去掉独立卡片的上下外边距，作为条内一项 */
+.ret-notices .ret-scope { margin: 0 0 10px; }
+
 /* ---- 总资产变动 ---- */
 .tac-card { margin-bottom: 16px; }
 .tac-period { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
