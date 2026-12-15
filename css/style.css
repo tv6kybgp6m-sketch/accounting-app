@@ -4715,7 +4715,10 @@ table.bill-stats {
 .ret-cal-cell[role="button"] { cursor: pointer; }
 .ret-cal-cell[role="button"]:hover { filter: brightness(1.06); }
 .ret-cal-cell[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* 头部三组控件并排：月/年切换 · 年份 · 金额/率切换 */
+/* v1.41.96：月报时给选中那一格描边，跟顶部选中的月份对得上 */
+.ret-cal-cell.is-current { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 头部：区间标签靠左、金额/率切换靠右 */
+.ret-cal-period { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 /* 收益主图头部：控件靠左，金额/率切换靠右 */
 .ret-chart-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ret-chart-head #retMetric { margin-left: auto; }
@@ -6800,3 +6803,13 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 /* 塞进 body 后统一三块的间距，最后一块不留空 */
 .rn-body .ret-check, .rn-body .ret-missing, .rn-body .caliber-note { margin: 0 0 10px; }
 .rn-body > :last-child { margin-bottom: 0; }
+/* v1.41.96：展开后摘要行收起（展开区就是内容本身，不再重复显示"点开看"），
+   末尾给一个不抢眼的收起入口；收起时靠 body.hidden 一起藏掉。 */
+.ret-notices.open .rn-summary { display: none; }
+.rn-collapse {
+    display: none; width: 100%; margin-top: 8px; padding: 6px 0 2px;
+    background: none; border: 0; color: var(--text-muted);
+    font-size: 12px; text-align: center; cursor: pointer; font-family: var(--font);
+}
+.rn-collapse i { margin-left: 4px; }
+.ret-notices.open .rn-collapse { display: block; }

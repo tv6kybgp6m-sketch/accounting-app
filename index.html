@@ -620,14 +620,12 @@
                                     <li>亏损填负数；这个月没变动就留空</li>
                                 </ul>
                             </div>
+                            <!-- v1.41.96：展开后摘要行收起，末尾给一个不抢眼的收起入口 -->
+                            <button class="rn-collapse" id="retNoticesCollapse" type="button" onclick="toggleRetNotices()">收起提醒 <i class="fa-solid fa-chevron-up"></i></button>
                         </div>
                     </div>
                     <div class="chart-card drill-card">
                         <div class="chart-header ret-chart-head">
-                            <div class="drill-toggle" id="retGranularity">
-                                <button class="gran-btn" data-ret-gran="month">按月</button>
-                                <button class="gran-btn" data-ret-gran="year">按年</button>
-                            </div>
                             <div class="drill-toggle chart-type-toggle">
                                 <button class="type-ico-btn" data-ret-chart="line" title="折线图"><i class="fa-solid fa-chart-simple"></i></button>
                                 <button class="type-ico-btn" data-ret-chart="bar" title="柱状图"><i class="fa-solid fa-chart-column"></i></button>
@@ -646,12 +644,9 @@
                         <div class="drill-chart-empty hidden" id="returnChartEmpty"></div>
                     </div>
                     <div class="chart-card ret-cal-card hidden" id="retCalCard">
+                        <!-- v1.41.96：日历时间跟随顶部「月报/年报/全部」，删掉自己的月/年开关与年份下拉 -->
                         <div class="chart-header ret-cal-head">
-                            <div class="drill-toggle" id="retCalMode">
-                                <button class="gran-btn active" data-ret-cal-mode="month">月收益</button>
-                                <button class="gran-btn" data-ret-cal-mode="year">年收益</button>
-                            </div>
-                            <select class="filter-select" id="retCalYearSelect" title="选择年份"></select>
+                            <span class="ret-cal-period" id="retCalPeriod"></span>
                             <div class="drill-toggle" id="retCalMetric">
                                 <button class="gran-btn active" data-ret-cal-metric="amount">收益额</button>
                                 <button class="gran-btn" data-ret-cal-metric="rate">收益率</button>
@@ -1556,7 +1551,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.95').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.41.96').catch(() => {});
             });
         }
     </script>

@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.95';
+const APP_VERSION = '1.41.96';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -15848,25 +15848,32 @@ function setReturnMetric(m) {
     renderReturnChart();
 }
 
-function activeReturnGran() {
-    if (state.returnGran) return state.returnGran;
-    return state.returnPeriod === 'year' || state.returnPeriod === 'all' ? 'year' : 'month';
-}
-
-function setReturnGran(g) {
-    state.returnGran = g;
-    document.querySelectorAll('#view-returns [data-ret-gran]').forEach(b =>
-        b.classList.toggle('active', b.dataset.retGran === g));
-    renderReturnChart();
-}
-
+// v1.41.96：图彻底跟顶部时间走，删掉图内「按月/按年」开关。
+//   月报 = 以所选月为中心、前后各两个月对比（折线不再是孤零零一个点）
+//   年报 = 该年逐月
+//   全部 = 按年汇总
 function returnTrendBuckets() {
     const all = returnMonths();
     if (!all.length) return [];
-    if (activeReturnGran() === 'year') {
+    const info = returnPeriodInfo();
+    const monthBucket = m => ({ key: m, label: m.replace('-', '年') + '月', months: [m] });
+    if (info.period === 'all') {
         return returnYears().map(y => ({ key: y, label: `${y}年`, months: all.filter(m => m.slice(0, 4) === y) }));
     }
-    return all.map(m => ({ key: m, label: m.replace('-', '年') + '月', months: [m] }));
+    if (info.period === 'year') {
+        const y = String(info.year);
+        return all.filter(m => m.slice(0, 4) === y).map(monthBucket);
+    }
+    // 月报：锚到选中月（没记录就锚到不晚于它的最后一个月），取前后各两个月
+    const focus = info.month || all[all.length - 1];
+    let idx = all.indexOf(focus);
+    if (idx < 0) {
+        idx = -1;
+        for (let i = 0; i < all.length; i++) { if (all[i] <= focus) idx = i; else break; }
+        if (idx < 0) idx = 0;
+    }
+    const lo = Math.max(0, idx - 2), hi = Math.min(all.length - 1, idx + 2);
+    return all.slice(lo, hi + 1).map(monthBucket);
 }
 
 // 收益口径说明：一次性引导，关掉就不再打扰。
@@ -16378,8 +16385,6 @@ function renderReturnScope(info) {
 function updateReturnToggleStates() {
     document.querySelectorAll('#view-returns [data-ret-chart]').forEach(b =>
         b.classList.toggle('active', b.dataset.retChart === state.returnChartType));
-    document.querySelectorAll('#view-returns [data-ret-gran]').forEach(b =>
-        b.classList.toggle('active', b.dataset.retGran === activeReturnGran()));
 }
 
 function returnShowEmpty(msg) {
@@ -16428,9 +16433,11 @@ function renderReturnTrend(ctx, chartType) {
     const rate = metric === 'rate' || metric === 'cumRate';
     const cumulative = metric === 'cumAmount' || metric === 'cumRate';
     const metricName = metric === 'cumAmount' ? '累计金额' : metric === 'cumRate' ? '累计收益率' : rate ? '收益率' : '收益';
-    // v1.41.84 累计口径：从最早那个月起，金额逐桶相加、收益率逐月连乘（和顶部累计卡同一套）。
-    // 本金未知的月份跳过，不当 0%，否则会把累计率拖成假的。
-    let accAmount = 0, accRate = 1, rateMonths = 0;
+    // v1.41.96 累计口径：月报现在只画前后 5 个月的窗口，累计不能再"从窗口第一桶起"，
+    // 否则切到 10 月，累计金额只剩这 5 个月、跟顶部「累计收益」卡对不上。
+    // 改成每个桶都从最早那个月累加到本桶结束月（用现成的 returnSummary / portfolioCumulative，
+    // 和顶部累计卡同一套；本金未知的月份内部会跳过，不当 0%）。
+    const allMonths = returnMonths();
     const values = buckets.map(b => {
         const bucketAmount = returnSummary(b.months).total;
         if (!cumulative) {
@@ -16438,13 +16445,10 @@ function renderReturnTrend(ctx, chartType) {
             if (b.months.length === 1) return portfolioMonthStats(b.months[0]).rate;
             return portfolioCumulative(b.months).cumulative;
         }
-        accAmount += bucketAmount;
-        b.months.forEach(m => {
-            const st = portfolioMonthStats(m);
-            if (st.rate !== null && isFinite(st.rate)) { accRate *= (1 + st.rate); rateMonths += 1; }
-        });
-        if (metric === 'cumAmount') return Math.round(accAmount * 100) / 100;
-        return rateMonths > 0 ? accRate - 1 : null;
+        const upto = b.months[b.months.length - 1];
+        const soFar = allMonths.filter(m => m <= upto);
+        if (metric === 'cumAmount') return Math.round(returnSummary(soFar).total * 100) / 100;
+        return portfolioCumulative(soFar).cumulative;
     });
     // 百分比数值（null = 本金未知，留空不画）
     const plotted = values.map(v => (v === null || v === undefined) ? null : (rate ? Math.round(v * 10000) / 100 : v));
@@ -16625,10 +16629,9 @@ function returnCalYears() {
     return returnYears().map(Number).filter(Boolean);
 }
 
+// v1.41.96：年份跟随顶部时间档，不再有日历自己的年份下拉 / 模式开关。
 function returnCalYear() {
     const ys = returnCalYears();
-    const wanted = Number(state.returnCalYear);
-    if (wanted && ys.indexOf(wanted) >= 0) return wanted;
     const pageYear = Number(state.returnYear || returnPeriodInfo().year);
     if (pageYear && ys.indexOf(pageYear) >= 0) return pageYear;
     return ys[ys.length - 1] || new Date().getFullYear();
@@ -16638,13 +16641,6 @@ function setReturnCalMetric(m) {
     state.returnCalMetric = m === 'rate' ? 'rate' : 'amount';
     document.querySelectorAll('#retCalMetric [data-ret-cal-metric]').forEach(b =>
         b.classList.toggle('active', b.dataset.retCalMetric === state.returnCalMetric));
-    renderReturnCalendar();
-}
-
-function setReturnCalMode(m) {
-    state.returnCalMode = m === 'year' ? 'year' : 'month';
-    document.querySelectorAll('#retCalMode [data-ret-cal-mode]').forEach(b =>
-        b.classList.toggle('active', b.dataset.retCalMode === state.returnCalMode));
     renderReturnCalendar();
 }
 
@@ -16672,16 +16668,14 @@ function renderReturnCalendar() {
     card.classList.remove('hidden');
 
     const rate = state.returnCalMetric === 'rate';
-    const byYear = state.returnCalMode === 'year';
+    // v1.41.96：跟随顶部 —— 全部=按年格子；年报/月报=所选年份 12 格，月报再高亮选中月
+    const info = returnPeriodInfo();
+    const byYear = info.period === 'all';
     const year = returnCalYear();
+    const curMonthKey = info.period === 'month' ? info.month : null;
 
-    // 年份下拉只在月收益视图有意义
-    const ySel = document.getElementById('retCalYearSelect');
-    if (ySel) {
-        ySel.classList.toggle('hidden', byYear);
-        ySel.innerHTML = years.map(y => `<option value="${y}">${y} 年</option>`).join('');
-        ySel.value = String(year);
-    }
+    const label = document.getElementById('retCalPeriod');
+    if (label) label.textContent = byYear ? '全部 · 按年' : `${year} 年 · 逐月`;
 
     const cells = [];
     let amountTotal = 0, cum = null;
@@ -16707,7 +16701,9 @@ function renderReturnCalendar() {
             const st = has ? portfolioMonthStats(key) : null;
             const r = st ? st.rate : null;
             const val = rate ? r : amount;
-            cells.push(calTile(tileCls(val, has), CN_MONTHS[m - 1],
+            // is-current 只加描边，不改背景，红绿格子都看得清
+            const cur = key === curMonthKey ? ' is-current' : '';
+            cells.push(calTile(tileCls(val, has) + cur, CN_MONTHS[m - 1],
                 rate ? (has ? pctText(r) : '') : (has ? maskMoney(amount) : ''),
                 has ? ` data-ret-cal-month="${key}" role="button" tabindex="0"` : ''));
         }
@@ -16753,7 +16749,14 @@ function renderReturnCalendar() {
         cell.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     });
     document.querySelectorAll('#retCalGrid [data-ret-cal-year]').forEach(cell => {
-        const open = () => { state.returnCalYear = Number(cell.dataset.retCalYear); setReturnCalMode('month'); };
+        // v1.41.96：点年份 → 把顶部切到「年报 + 该年」，整页（图表/排行/明细）一起跟过去
+        const open = () => {
+            const y = Number(cell.dataset.retCalYear);
+            state.returnPeriod = 'year'; state.returnYear = y; state.returnGran = null;
+            document.querySelectorAll('[data-ret-period]').forEach(b =>
+                b.classList.toggle('active', b.dataset.retPeriod === 'year'));
+            renderReturns();
+        };
         cell.addEventListener('click', open);
         cell.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     });
@@ -17017,9 +17020,6 @@ function initReturnListeners() {
     document.querySelectorAll('#view-returns [data-ret-chart]').forEach(btn => {
         btn.addEventListener('click', () => setReturnChartType(btn.dataset.retChart));
     });
-    document.querySelectorAll('#view-returns [data-ret-gran]').forEach(btn => {
-        btn.addEventListener('click', () => setReturnGran(btn.dataset.retGran));
-    });
     document.querySelectorAll('#retCalMetric [data-ret-cal-metric]').forEach(btn => {
         btn.addEventListener('click', () => setReturnCalMetric(btn.dataset.retCalMetric));
     });
@@ -17028,14 +17028,6 @@ function initReturnListeners() {
     });
     document.querySelectorAll('#retMetric [data-ret-metric]').forEach(btn => {
         btn.addEventListener('click', () => setReturnMetric(btn.dataset.retMetric));
-    });
-    document.querySelectorAll('#retCalMode [data-ret-cal-mode]').forEach(btn => {
-        btn.addEventListener('click', () => setReturnCalMode(btn.dataset.retCalMode));
-    });
-    const calYearSel = document.getElementById('retCalYearSelect');
-    if (calYearSel) calYearSel.addEventListener('change', e => {
-        state.returnCalYear = Number(e.target.value);
-        renderReturnCalendar();
     });
     bindYmAnchorBtn('returnYmBtn',
         () => { const p = prevMonthYM(); return { y: state.returnYear || p.y, m: state.returnMonth || p.m }; },

@@ -4120,9 +4120,12 @@ async function run() {
                 html72.indexOf('>累计收益率</button>') > 0);
             ok('源码：setReturnMetric 白名单含四个模式',
                 src72.indexOf("['amount', 'rate', 'cumAmount', 'cumRate'].indexOf(m) >= 0") > 0);
-            ok('源码：累计金额逐桶相加、累计率逐月连乘，本金未知跳过',
-                src72.indexOf('accAmount += bucketAmount;') > 0 &&
-                src72.indexOf('accRate *= (1 + st.rate); rateMonths += 1;') > 0);
+            // v1.41.96：累计口径改成"从最早月累加到当前桶结束月"（月报只画 5 个月窗口后，
+            // 不能只累加窗口内），仍用 returnSummary / portfolioCumulative，本金未知内部跳过。
+            ok('源码：累计金额从最早月加到当前桶、累计率用 portfolioCumulative 连乘，本金未知跳过',
+                src72.indexOf('const soFar = allMonths.filter(m => m <= upto)') > 0 &&
+                src72.indexOf('returnSummary(soFar).total') > 0 &&
+                src72.indexOf('portfolioCumulative(soFar).cumulative') > 0);
             ok('源码：三个非单期模式都收起饼图',
                 src72.indexOf("pieBtn.classList.toggle('hidden', state.returnMetric !== 'amount')") > 0);
 
@@ -4582,6 +4585,112 @@ async function run() {
                 r78.g.cells === 2 && r78.g.two === true &&
                 r78.g.keys.indexOf('净入金') < 0 && r78.g.keys.indexOf('市场赚的') >= 0 &&
                 r78.g.keys.indexOf('其他') >= 0, render78);
+        }
+
+        // ---------- 79) v1.41.96：收益页三块跟随顶部 + 折叠条展开收摘要 ----------
+        stage = '79';
+        console.log('\n--- stage 79：折叠条展开收摘要 / 走势图跟顶部 / 日历跟顶部 ---');
+        {
+            const app79 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html79 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css79 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            // 折叠条：展开后摘要行隐藏 + 末尾收起入口；DOM 里两组旧时间开关已删
+            ok('HTML v1.41.96：折叠条有收起按钮 #{retNoticesCollapse}；图内按月/按年、日历月/年+年份下拉均已删',
+                html79.indexOf('id="retNoticesCollapse"') > 0 &&
+                html79.indexOf('onclick="toggleRetNotices()"') > 0 &&
+                html79.indexOf('id="retGranularity"') < 0 &&
+                html79.indexOf('data-ret-gran') < 0 &&
+                html79.indexOf('id="retCalMode"') < 0 &&
+                html79.indexOf('id="retCalYearSelect"') < 0 &&
+                html79.indexOf('id="retCalPeriod"') > 0);
+            ok('CSS：展开后 .rn-summary 隐藏、收起入口展开才显示、当月格描边',
+                /\.ret-notices\.open \.rn-summary \{ display: none; \}/.test(css79) &&
+                /\.ret-notices\.open \.rn-collapse \{ display: block; \}/.test(css79) &&
+                css79.indexOf('.ret-cal-cell.is-current { outline: 2px solid var(--accent);') > 0);
+            ok('源码：走势图按顶部 period 分桶(月报前后各两月/年报该年各月/全部按年)，旧 setReturnGran 已删',
+                app79.indexOf("// v1.41.96：图彻底跟顶部时间走") > 0 &&
+                app79.indexOf("if (info.period === 'all')") > 0 &&
+                app79.indexOf("if (info.period === 'year')") > 0 &&
+                app79.indexOf('function setReturnGran(') < 0 &&
+                app79.indexOf('function activeReturnGran(') < 0 &&
+                app79.indexOf('const soFar = allMonths.filter(m => m <= upto)') > 0);
+            ok('源码：日历跟随顶部(全部按年/月报高亮当月)、年份下拉与 setReturnCalMode 已删、点年份切顶部年报',
+                app79.indexOf('const byYear = info.period === \'all\';') > 0 &&
+                app79.indexOf('const curMonthKey = info.period === \'month\' ? info.month : null;') > 0 &&
+                app79.indexOf('function setReturnCalMode(') < 0 &&
+                app79.indexOf("state.returnPeriod = 'year'; state.returnYear = y;") > 0 &&
+                app79.indexOf("classList.add('is-current')") < 0 &&
+                app79.indexOf("key === curMonthKey ? ' is-current' : ''") > 0);
+
+            // 实测：折叠条展开/收起，摘要按钮的可见性（CSS 用 open class 控制）
+            const fold = ev(`(function(){
+                try {
+                    var box=document.getElementById('retNotices');
+                    if(!box) return JSON.stringify({err:'no box'});
+                    var btn=document.getElementById('retNoticesToggle');
+                    var body=document.getElementById('retNoticesBody');
+                    box.classList.remove('hidden');
+                    toggleRetNotices();
+                    var opened = {open:box.classList.contains('open'), bodyShown:!body.classList.contains('hidden'),
+                                  aria:btn.getAttribute('aria-expanded')};
+                    toggleRetNotices();
+                    var closed = {open:box.classList.contains('open'), bodyHidden:body.classList.contains('hidden'),
+                                  aria:btn.getAttribute('aria-expanded')};
+                    return JSON.stringify({opened:opened, closed:closed});
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const f = JSON.parse(fold || '{}');
+            ok('实测：展开加 open(摘要靠 CSS 收起)+body 显+aria=true；再点收起 open 去+body 隐+aria=false',
+                !f.err && f.opened && f.opened.open && f.opened.bodyShown && f.opened.aria === 'true' &&
+                f.closed && !f.closed.open && f.closed.bodyHidden && f.closed.aria === 'false', fold);
+
+            // 实测：returnTrendBuckets 三档形状（month 前后各两月 / year 该年各月 / all 按年）
+            const buckets = ev(`(function(){
+                try {
+                    state.returns = [
+                        {month:'2025-11'},{month:'2025-12'},
+                        {month:'2026-01'},{month:'2026-02'},{month:'2026-03'},
+                        {month:'2026-04'},{month:'2026-09'},{month:'2026-10'}
+                    ];
+                    var out={};
+                    state.returnPeriod='month'; state.returnYear=2026; state.returnMonth=10;
+                    out.month = returnTrendBuckets().map(function(b){return b.key;});
+                    state.returnPeriod='year'; state.returnYear=2026;
+                    out.year = returnTrendBuckets().map(function(b){return b.key;});
+                    state.returnPeriod='all';
+                    out.all = returnTrendBuckets().map(function(b){return b.key;});
+                    return JSON.stringify(out);
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const b = JSON.parse(buckets || '{}');
+            ok('实测：月报取 10 月前后各两月(到边界则不足 5 个)、年报只该年各月、全部按年',
+                !b.err && b.month && b.month.join(',') === '2026-04,2026-09,2026-10' &&
+                b.year && b.year.join(',') === '2026-01,2026-02,2026-03,2026-04,2026-09,2026-10' &&
+                b.all && b.all.join(',') === '2025,2026', buckets);
+
+            // 实测：日历 byYear/当月高亮随时间档切换（只验标签与高亮 class，不触发 Chart）
+            const cal = ev(`(function(){
+                try {
+                    state.returns = [{month:'2025-11'},{month:'2026-01'},{month:'2026-10'}];
+                    var out={};
+                    state.returnPeriod='all';
+                    renderReturnCalendar();
+                    out.allLabel = document.getElementById('retCalPeriod').textContent;
+                    out.allYears = document.querySelectorAll('#retCalGrid [data-ret-cal-year]').length;
+                    state.returnPeriod='month'; state.returnYear=2026; state.returnMonth=10;
+                    renderReturnCalendar();
+                    out.monthLabel = document.getElementById('retCalPeriod').textContent;
+                    var cur = document.querySelector('#retCalGrid .is-current');
+                    out.hasCur = !!cur;
+                    out.curMonth = cur ? (cur.getAttribute('data-ret-cal-month')||'') : '';
+                    return JSON.stringify(out);
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const c = JSON.parse(cal || '{}');
+            ok('实测：全部→按年格+标签"全部 · 按年"；月报→12 格+标签带年份、选中月格加 is-current',
+                !c.err && /按年/.test(c.allLabel || '') && c.allYears === 2 &&
+                /2026 年/.test(c.monthLabel || '') && c.hasCur && c.curMonth === '2026-10', cal);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
