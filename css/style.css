@@ -4949,6 +4949,9 @@ html.mac-app #familyChangeCard .fc-parts { flex: 1 1 auto; margin-bottom: 0; }
 /* 上面这条写在媒体查询之后，会把手机的 2 列盖掉 —— 这里按同一版本再收回来 */
 @media (max-width: 900px) {
     .ret-sum { grid-template-columns: repeat(2, 1fr); }
+    /* v1.41.99：3 张卡在 2 列下会落单（第二行空一半）。让卡1（随档位变的主指标）独占首行，
+       卡2卡3 并排第二行——主次分明、不额外占高度，也不再有空格 */
+    .ret-sum .ret-sum-card:first-child { grid-column: 1 / -1; }
 }
 .ret-sum-card { gap: 4px; }
 .ret-card-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }

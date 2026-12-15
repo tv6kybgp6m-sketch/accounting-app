@@ -4091,6 +4091,9 @@ async function run() {
             ok('CSS：收益页卡片栅格改成 3 列，手机端仍是 2 列',
                 css72.indexOf('.ret-sum { margin-bottom: 10px; grid-template-columns: repeat(3, 1fr); }') > 0 &&
                 /@media \(max-width: 900px\) \{\s*\.ret-sum \{ grid-template-columns: repeat\(2, 1fr\); \}/.test(css72));
+            // v1.41.99：手机端卡1 独占首行，卡2卡3 并排第二行（不再第二行落单）
+            ok('CSS：手机端首卡跨满 2 列（主卡独占首行）',
+                css72.indexOf('.ret-sum .ret-sum-card:first-child { grid-column: 1 / -1; }') > 0);
 
             // 实测：三档都只渲染 3 张卡，累计卡 id 还在
             const cards72 = ev(`(function(){
