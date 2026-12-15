@@ -4080,9 +4080,9 @@ async function run() {
 
             // 卡片合并：三档都只剩 3 张卡（v1.41.97 月报/年报档用 lifetimeCard 占位避免重复）
             ok('源码：三档槽位都从 4 张降到 3 张',
-                src72.indexOf("[avgCard, lifetimeCard, totalCard]") > 0 &&
-                src72.indexOf("[avgCard, yearCard, totalCard]") > 0 &&
-                src72.indexOf("[monthCard, lifetimeCard, totalCard]") > 0 &&
+                src72.indexOf("[avgCard, scopeCard, lifetimeCard]") > 0 &&
+                src72.indexOf("[avgCard, yearCard, lifetimeCard]") > 0 &&
+                src72.indexOf("[monthCard, scopeCard, lifetimeCard]") > 0 &&
                 src72.indexOf("[monthCard, annualCard, yearCard, totalCard]") < 0);
             ok('源码：累计卡大字是金额、旁边是累计率、小字含年化',
                 src72.indexOf("big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—'") > 0 &&
@@ -4715,30 +4715,50 @@ async function run() {
                     state.returns=[ret('2025-11',100),ret('2025-12',100),ret('2026-01',100),ret('2026-02',100),ret('2026-03',200),ret('2026-04',200)];
                     state.transactions=[]; moneyVisible=true; state.balanceOwner='all';
                     var out={};
-                    // 月报 2026-03：今年累计 = 100+100+200 = 400（不含 2025 的 200）
+                    function cardAt(id){
+                        var el=document.getElementById(id);
+                        if(!el) return {label:'',amt:''};
+                        var c=el.closest('.ret-sum-card');
+                        return {label:c.querySelector('.report-label').textContent, amt:el.textContent};
+                    }
+                    function slotLabels(){
+                        return [].map.call(document.querySelectorAll('#retSummary .report-label'),function(e){return e.textContent;});
+                    }
+                    // 月报 2026-03
                     state.returnPeriod='month'; state.returnYear=2026; state.returnMonth=3;
                     renderReturnSummary(returnPeriodInfo());
-                    out.mLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
-                    out.mAmt=document.getElementById('retTotalAmount').textContent;
-                    // 年报 2026：今年累计 = 100+100+200+200 = 600
+                    out.mFixed=cardAt('retTotalAmount');   // 卡3 固定=投资以来累计
+                    out.mScope=cardAt('retScopeAmount');   // 卡2 今年累计=100+100+200=400
+                    out.mSlots=slotLabels();
+                    // 年报 2026
                     state.returnPeriod='year'; state.returnYear=2026;
                     renderReturnSummary(returnPeriodInfo());
-                    out.yLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
-                    out.yAmt=document.getElementById('retTotalAmount').textContent;
-                    // 全部：累计 = 100*2+100+100+200+200 = 800（投资以来）
+                    out.yFixed=cardAt('retTotalAmount');
+                    out.yScope=cardAt('retScopeAmount');   // 今年累计=600
+                    out.ySlots=slotLabels();
+                    // 全部
                     state.returnPeriod='all';
                     renderReturnSummary(returnPeriodInfo());
-                    out.aLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
-                    out.aAmt=document.getElementById('retTotalAmount').textContent;
-                    out.hasLife=!!document.getElementById('retLifeAmount');
+                    out.aFixed=cardAt('retTotalAmount');
+                    out.aHasScope=!!document.getElementById('retScopeAmount');  // 全部档无今年累计卡
+                    out.aSlots=slotLabels();
                     return JSON.stringify(out);
                 } catch(err){ return JSON.stringify({err:String(err)}); }
             })()`);
             const cm = JSON.parse(cum || '{}');
-            ok('实测：月报累计卡=今年累计(只含2026)、年报=全年累计、全部=投资以来；三档各3卡',
-                !cm.err && /2026 年累计/.test(cm.mLabel || '') && cm.mAmt === '400' &&
-                /2026 年累计/.test(cm.yLabel || '') && cm.yAmt === '600' &&
-                /累计收益/.test(cm.aLabel || '') && cm.aAmt === '800', cum);
+            ok('实测：卡3三档恒为"投资以来累计"=800（位置/数值不变），不再改名跳位',
+                !cm.err &&
+                /投资以来累计/.test((cm.mFixed||{}).label||'') && cm.mFixed.amt === '800' &&
+                /投资以来累计/.test((cm.yFixed||{}).label||'') && cm.yFixed.amt === '800' &&
+                /投资以来累计/.test((cm.aFixed||{}).label||'') && cm.aFixed.amt === '800', cum);
+            ok('实测：卡2今年累计月报=400/年报=600、全部档不出现；卡1随档位变本月收益→今年月均→月均收益',
+                !cm.err && cm.mScope.amt === '400' && cm.yScope.amt === '600' &&
+                /2026 年累计/.test(cm.mScope.label||'') && cm.aHasScope === false &&
+                /收益/.test((cm.mSlots||[])[0]||'') &&
+                /月均/.test((cm.ySlots||[])[0]||'') &&
+                /月均/.test((cm.aSlots||[])[0]||'') &&
+                (cm.mSlots||[])[0] !== (cm.ySlots||[])[0] &&
+                (cm.mSlots||[]).length === 3 && (cm.ySlots||[]).length === 3 && (cm.aSlots||[]).length === 3, cum);
             ok('源码：累计起点由 scopeStart 决定(全部=最早月，年报/月报=该年1月)，起点前的桶返回 null',
                 app80.indexOf('const scopeStart = info.period === \'all\'') > 0 &&
                 app80.indexOf('if (upto < scopeStart) return null;') > 0 &&

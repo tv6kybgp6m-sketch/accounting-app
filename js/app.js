@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.97';
+const APP_VERSION = '1.41.98';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -16242,44 +16242,42 @@ function renderReturnSummary(info) {
         amountId: 'retMonthAmount', rateId: 'retMonthRate', hintId: 'retMonthHint', hint: monthHint,
     };
 
-    // v1.41.97：累计卡（retTotalAmount）跟顶部时间档走——选 2026 就只看 2026 的累计，
-    // 不再把 2025 及更早的老账背进来。年化是跨区间指标，只在"投资以来"口径出现。
+    // v1.41.98：三张卡按"会变的在左、不变参照在右"重排——
+    //   卡1 = 随顶部档位变的主指标（月报=本月收益 / 年报=今年月均 / 全部=月均收益）
+    //   卡2 = 当前档的区间累计（月报=今年到本月 / 年报=今年全年 / 全部=今年收益）
+    //   卡3 = 投资以来累计，固定不动，三档位置/口径/数值完全一致，用 retTotalAmount 锁定
     const cumAll = portfolioCumulative(monthsAll);
     const annual = (cumAll.cumulative !== null && cumAll.months > 0 && 1 + cumAll.cumulative > 0)
         ? Math.pow(1 + cumAll.cumulative, 12 / cumAll.months) - 1 : null;
-    // 投资以来累计：作为参照卡，年化在这里。月报/年报档放它，避免和"今年累计"那张撞车。
+    // 卡3：固定参照。年化是跨区间指标，只在这张"投资以来"上出现。
     const lifetimeCard = {
         label: '投资以来累计',
         big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—',
         bigCls: rateClsOf(sumOf(monthsAll)),
         sub: cumAll.cumulative === null ? '还算不出' : pctText(cumAll.cumulative),
         subCls: rateClsOf(cumAll.cumulative),
-        amountId: 'retLifeAmount', rateId: 'retLifeRate', hintId: 'retLifeHint',
+        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
         hint: cumAll.cumulative === null
             ? (monthsAll.length ? '本金未知的月份跳过了，算不出累计率' : '还没有收益记录')
             : (cumAll.months >= 12 ? `年化 ${pctText(annual)} · 共 ${cumAll.months} 个月有记录`
                 : (cumAll.months ? `年化 ${pctText(annual)} · 只有 ${cumAll.months} 个月，折算波动大` : '还没有收益记录')),
     };
 
-    // 主角累计卡：月报=今年1月→本月；年报=今年全年；全部=投资以来（此时与 lifetime 同口径）
+    // 卡2（月报/年报）：今年累计 —— 只看所选年份，月报到所选月为止。
     const isAll = info.period === 'all';
     const uptoMonth = info.period === 'month' && info.month ? info.month : null;
-    const scopeMonths = isAll ? monthsAll
-        : monthsAll.filter(m => Number(m.slice(0, 4)) === viewYear && (!uptoMonth || m <= uptoMonth));
+    const scopeMonths = monthsAll.filter(m => Number(m.slice(0, 4)) === viewYear && (!uptoMonth || m <= uptoMonth));
     const cumScope = portfolioCumulative(scopeMonths);
-    const totalCard = {
-        label: isAll ? '累计收益' : `${viewYear} 年累计`,
+    const scopeCard = {
+        label: `${viewYear} 年累计`,
         big: scopeMonths.length ? maskMoney(sumOf(scopeMonths)) : '—',
         bigCls: rateClsOf(sumOf(scopeMonths)),
         sub: cumScope.cumulative === null ? '还算不出' : pctText(cumScope.cumulative),
         subCls: rateClsOf(cumScope.cumulative),
-        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
+        amountId: 'retScopeAmount', rateId: 'retScopeRate', hintId: 'retScopeHint',
         hint: cumScope.cumulative === null
             ? (scopeMonths.length ? '本金未知的月份跳过了，算不出累计率' : '还没有收益记录')
-            : (isAll
-                ? (cumScope.months >= 12 ? `年化 ${pctText(annual)} · 共 ${cumScope.months} 个月有记录`
-                    : `年化 ${pctText(annual)} · 只有 ${cumScope.months} 个月，折算波动大`)
-                : `${viewYear} 年 ${cumScope.months} 个月连乘${uptoMonth ? ` · 至 ${ymd(uptoMonth)}` : ''}`),
+            : `${viewYear} 年 ${cumScope.months} 个月连乘${uptoMonth ? ` · 至 ${ymd(uptoMonth)}` : ''}`,
     };
 
     const yMonths = monthsOf(viewYear);
@@ -16303,10 +16301,10 @@ function renderReturnSummary(info) {
             : '还没有收益记录',
     };
 
-    // v1.41.97：累计卡(retTotalAmount)三档都在；月报/年报档用 lifetime 卡占位，避开"今年收益=今年累计"重复。
-    const slots = info.period === 'year' ? [avgCard, lifetimeCard, totalCard]
-        : info.period === 'all' ? [avgCard, yearCard, totalCard]
-            : [monthCard, lifetimeCard, totalCard];
+    // v1.41.98：卡1随档位变、卡3恒为投资以来累计；全部档卡2用"今年收益"避免与固定卡撞车。
+    const slots = info.period === 'year' ? [avgCard, scopeCard, lifetimeCard]
+        : info.period === 'all' ? [avgCard, yearCard, lifetimeCard]
+            : [monthCard, scopeCard, lifetimeCard];
 
     // 卡上不再写"XX收益率"：百分数跟在金额后面一眼就懂，省下来的一行留给小字说明
     box.innerHTML = slots.map(c => {
