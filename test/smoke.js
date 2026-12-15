@@ -4815,6 +4815,84 @@ async function run() {
                 defs.m === 'rate' && defs.c === 'rate' && defs.t === 'line', defs);
         }
 
+        console.log('\n--- stage 82：家底总额框第四格 / 月度盘点两行工具条 ---');
+        {
+            const app82 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html82 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css82 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            // ===== 家底变动：Mac 上总额框做成第四格 =====
+            ok('CSS v1.42.1：Mac 四块等分+拉伸等高，含负债两格口径也等分',
+                css82.indexOf('html.mac-app #familyChangeCard .fc-top { display: flex; align-items: stretch; gap: 10px; }') > 0 &&
+                css82.indexOf('html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 1 1 0; min-width: 0; }') > 0 &&
+                css82.indexOf('html.mac-app #familyChangeCard .fc-parts { flex: 3 1 0; min-width: 0; margin-bottom: 0; }') > 0 &&
+                css82.indexOf('html.mac-app #familyChangeCard .fc-parts.fc-parts-2 { flex: 2 1 0; }') > 0);
+            const heroRules82 = css82.match(/html\.mac-app #familyChangeCard \.fc-hero \{[^}]*\}/g) || [];
+            const heroRule82 = heroRules82[heroRules82.length - 1] || '';
+            ok('CSS v1.42.1：总额框补 3px 紫色左竖条、12px 内边距（去掉 120px 死宽与 18px 内边距）',
+                /padding: 12px;/.test(heroRule82) &&
+                /border-left: 3px solid #a855f7;/.test(heroRule82) &&
+                heroRule82.indexOf('min-width: 120px') < 0 &&
+                heroRule82.indexOf('padding: 12px 18px') < 0);
+            // 30px 大字不能被误删（主角地位保留）
+            ok('CSS v1.42.1：总额 30px 大字主角地位不变',
+                /\.fc-total \{[\s\S]{0,120}font-size: 30px;/.test(css82));
+
+            // ===== 月度盘点：删标题、两行工具条、控件搬进 header =====
+            const mm = html82.slice(html82.indexOf('id="monthlyModal"'), html82.indexOf('<!-- Account Management Modal -->'));
+            const bodyIdx = mm.indexOf('class="modal-body"');
+            ok('HTML v1.42.1：删掉「月度盘点」标题，标题栏改两行工具条',
+                mm.indexOf('<h2>月度盘点</h2>') < 0 &&
+                mm.indexOf('class="modal-header mw-toolbar"') > 0 &&
+                (mm.match(/mw-tool-row /g) || []).length === 2);
+            ok('HTML v1.42.1：两行控件都搬进 header，表格上方不再有控件',
+                mm.indexOf('bal-entry-head') < bodyIdx &&
+                mm.indexOf('bal-entry-actions') < bodyIdx &&
+                mm.indexOf('id="mwFxStrip"') < bodyIdx &&
+                mm.indexOf('id="monthlyEntryList"') > bodyIdx &&
+                /<div class="modal-body">[\s\S]{0,160}id="monthlyEntryList"/.test(mm));
+            ok('HTML v1.42.1：年月轮盘浮层与已核对/编辑/关闭仍在',
+                mm.indexOf('id="monthlyWheel"') > 0 && mm.indexOf('id="mwEditBtn"') > 0 &&
+                mm.indexOf('confirmCloseMonthlyModal()') > 0);
+            ok('CSS v1.42.1：工具条两行布局 + 表格紧贴 + 淡渐变收敛',
+                css82.indexOf('#monthlyModal .modal-header.mw-toolbar {') > 0 &&
+                /#monthlyModal \.modal-header\.mw-toolbar \{[\s\S]{0,260}flex-direction: column/.test(css82) &&
+                css82.indexOf('#monthlyModal .mw-tool-row-btns { flex-wrap: wrap; gap: 8px; }') > 0 &&
+                css82.indexOf('#monthlyModal .modal-body { padding-top: 8px; }') > 0);
+            // 关键回归：addbtns 搬出 .bal-entry-head 后样式选择器不能失效
+            ok('CSS v1.42.1：addbtns 样式去掉父级前缀并归零 form-group 的 16px 外边距',
+                css82.indexOf('.mw-addbtns { flex: 0 0 auto; display: flex;') > 0 &&
+                css82.indexOf('.mw-addbtns .btn-mini {') > 0 &&
+                css82.indexOf('.bal-entry-head .mw-addbtns') < 0 &&
+                css82.indexOf('#monthlyModal .mw-tool-row-btns .mw-addbtns { flex: 0 0 auto; margin-bottom: 0; }') > 0);
+            // fxstrip 仍在 .bal-entry-head 内，老规则不受影响
+            ok('CSS v1.42.1：汇率条仍在第一行内，老样式规则未丢',
+                css82.indexOf('.bal-entry-head .mw-fxstrip {') > 0 &&
+                /\.bal-entry-head \.mw-fxstrip \.btn-mini/.test(css82));
+
+            // 实测：打开弹窗后两行工具条在 header 内、表格在 body 内
+            const dom = ev(`(function(){
+                try {
+                    var m=document.getElementById('monthlyModal');
+                    var hd=m.querySelector('.modal-header.mw-toolbar');
+                    var bd=m.querySelector('.modal-body');
+                    return {
+                        rows: hd ? hd.querySelectorAll('.mw-tool-row').length : -1,
+                        headInHeader: !!(hd && hd.querySelector('.bal-entry-head')),
+                        actionsInHeader: !!(hd && hd.querySelector('.bal-entry-actions')),
+                        addInHeader: !!(hd && hd.querySelector('.mw-addbtns')),
+                        wheelInHeader: !!(hd && hd.querySelector('#monthlyWheel')),
+                        listInBody: !!(bd && bd.querySelector('#monthlyEntryList')),
+                        bodyDirectList: !!(bd && bd.firstElementChild && bd.firstElementChild.id==='monthlyEntryList'),
+                        titleGone: !m.querySelector('.modal-header h2')
+                    };
+                } catch(e){ return {err:String(e)}; }
+            })()`);
+            ok('实测：两行工具条在 header、表格独占 body、标题确已删除',
+                !dom.err && dom.rows === 2 && dom.headInHeader && dom.actionsInHeader &&
+                dom.addInHeader && dom.wheelInHeader && dom.listInBody && dom.bodyDirectList && dom.titleGone, dom);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

@@ -3299,6 +3299,34 @@ body.cat-dragging {
 #monthlyModal .bal-entry-actions { margin: 2px 0 4px; }
 #monthlyModal .modal-body { padding-top: 12px; }
 
+/* ===== v1.42.1：月度盘点删标题，表上方两行控件搬进标题栏做成两行工具条 =====
+   原来表格上方有「1 行标题 + 2 行控件 = 3 行」，现在只有工具条 2 行，表格紧跟其后。 */
+#monthlyModal .modal-header.mw-toolbar {
+    flex-direction: column; align-items: stretch; justify-content: flex-start;
+    gap: 8px; padding: 12px 22px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+#monthlyModal .mw-tool-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* 第一行不换行：让左边的 .bal-entry-head 自己 wrap（多币种汇率条才会换行），
+   这样「已核对 / 编辑 / 关闭」始终钉在右侧，不会被汇率条挤到下一行甚至挤出可视区 */
+#monthlyModal .mw-tool-row-top { flex-wrap: nowrap; }
+/* 第一行：成员 / 年月 / 汇率占左边，已核对与关闭靠右 */
+#monthlyModal .mw-tool-row-top .bal-entry-head {
+    flex: 1 1 auto; min-width: 0; margin-bottom: 0; align-items: center; flex-wrap: wrap;
+}
+#monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; flex: 0 0 auto; }
+#monthlyModal .mw-tool-row-top .modal-close { flex: 0 0 auto; }
+/* 第二行：增加账户/增加列/隐藏的 + 沿用上期/清空/撤销，放不下就整行换行而不是挤掉按钮 */
+#monthlyModal .mw-tool-row-btns { flex-wrap: wrap; gap: 8px; }
+#monthlyModal .mw-tool-row-btns .bal-entry-actions { flex-wrap: wrap; min-width: 0; }
+/* .mw-addbtns 带 form-group 类，搬出 .bal-entry-head 后要手动归零 margin-bottom（基础是 16px） */
+#monthlyModal .mw-tool-row-btns .mw-addbtns { flex: 0 0 auto; margin-bottom: 0; }
+#monthlyModal .mw-tool-row-btns .bal-entry-actions { margin: 0; }
+/* 表格直接从工具条下面开始，不再留大段空白 */
+#monthlyModal .modal-body { padding-top: 8px; }
+/* 标题栏的淡蓝渐变本来衬「月度盘点」四个字，标题删了就收敛成很淡的一层，别让两行工具条整块发蓝 */
+#monthlyModal .modal-header.mw-toolbar { background: linear-gradient(180deg, rgba(10, 122, 255, .04), rgba(10, 122, 255, 0)); }
+
 .monthly-selfcheck.msc-footer { margin-top: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-card); border: 0.5px solid var(--divider, var(--border)); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 .monthly-selfcheck.msc-footer.msc-empty { display: none; }
 .monthly-selfcheck.msc-footer .msc-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; flex-wrap: wrap; }
@@ -4268,10 +4296,11 @@ table.bill-stats {
 /* 归属月份 = 「年（手输）+ 月（下拉）」，等分等高的规则要同时覆盖两种控件 */
 .bal-entry-head .form-group.be-ym-group { flex: 0 0 auto; min-width: 150px; }
 /* v1.39.74：加行 / 加列挪到这一行；按钮按内容宽、不参与等分，窄屏放不下就整块换行 */
-.bal-entry-head .mw-addbtns { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+/* v1.42.1：这排按钮从 .bal-entry-head 搬到工具条第二行，选择器去掉父级前缀（.mw-addbtns 全站唯一） */
+.mw-addbtns { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 /* v1.39.75：加行 / 加列常驻显示（查看模式也不藏）；字号跟「本人」下拉一致（13px）。
    注意 .btn-mini 全项目没有基础样式（一直靠浏览器默认按钮外观），所以这里得整套补齐。 */
-.bal-entry-head .mw-addbtns .btn-mini {
+.mw-addbtns .btn-mini {
     white-space: nowrap;
     height: 32px;                       /* 和「本人」下拉同高 */
     font-size: 13px;                    /* 和「本人」下拉同字号 */
@@ -4284,13 +4313,13 @@ table.bill-stats {
     cursor: pointer;
     line-height: 1;
 }
-.bal-entry-head .mw-addbtns .btn-mini:hover { background: var(--bg-card-hover); }
-.bal-entry-head .mw-addbtns .btn-mini.primary {
+.mw-addbtns .btn-mini:hover { background: var(--bg-card-hover); }
+.mw-addbtns .btn-mini.primary {
     background: var(--accent-solid);
     color: var(--text-on-accent);
     border-color: transparent;
 }
-.bal-entry-head .mw-addbtns .btn-mini.primary:hover { filter: brightness(1.08); }
+.mw-addbtns .btn-mini.primary:hover { filter: brightness(1.08); }
 /* v1.39.89：汇率输入条 —— 每个币种一个小框，填一次下面同币种的行就全按它换算。
    只在「币种 = 其他币种」时出现（切回人民币就藏起来）。
    v1.39.90：输入框改小（跟「美元」两个字差不多宽），字多了才自己变宽 ——
@@ -4798,14 +4827,18 @@ table.bill-stats {
 /* 含负债只剩两格（市场赚的/其他），grid 按 2 列排；双类名压过手机端单类三列规则 */
 .fc-parts.fc-parts-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* Mac（原生壳）：总额挪到下面，与来源格并排同一行；手机保持上下排不变 */
-html.mac-app #familyChangeCard .fc-top { display: flex; align-items: center; gap: 20px; }
-html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 0 0 auto; }
-html.mac-app #familyChangeCard .fc-parts { flex: 1 1 auto; margin-bottom: 0; }
+html.mac-app #familyChangeCard .fc-top { display: flex; align-items: stretch; gap: 10px; }
+html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 1 1 0; min-width: 0; }
+html.mac-app #familyChangeCard .fc-parts { flex: 3 1 0; min-width: 0; margin-bottom: 0; }
+/* 含负债口径只剩两格：总额 + 2 格 = 三等分，别让总额框显得特别窄 */
+html.mac-app #familyChangeCard .fc-parts.fc-parts-2 { flex: 2 1 0; }
 
-/* ===== v1.42.0：Mac 上家底变动总金额也加框，跟右边三格的浅色底框一致（原来只有三格有框，悬空一块很怪） ===== */
+/* ===== v1.42.0：Mac 上家底变动总金额也加框，跟右边三格的浅色底框一致 ===== */
+/* ---- v1.42.1：总额框彻底做成「第四格」——同样的 12px 内边距、同样的 3px 左竖条、
+   同样的浅底圆角，跟三格拉伸等高；只保留 30px 大字做主角。第 4 色用紫，避开三格的蓝/橙/绿 ---- */
 html.mac-app #familyChangeCard .fc-hero {
-    padding: 12px 18px; border-radius: var(--radius-md);
-    background: var(--bg-content); min-width: 120px;
+    padding: 12px; border-radius: var(--radius-md);
+    background: var(--bg-content); border-left: 3px solid #a855f7;
 }
 
 /* ===== v1.41.95：家底变动整卡文字居中 + 区间挪到总额下面 + 折线图固定鲜艳色 + 口径提醒收进折叠条 ===== */

@@ -1159,42 +1159,40 @@
         <!-- Monthly Entry Modal：余额 + 收益 + 净入金，按钱包分节一次填完 -->
         <div class="modal-overlay hidden" id="monthlyModal">
             <div class="modal balance-modal">
-                <div class="modal-header">
-                    <div class="drill-title-wrap">
-                        <h2>月度盘点</h2>
-                    </div>
-                    <div class="bal-entry-mode">
-                        <span class="mw-chkcount" id="mwChkCount" hidden>已核对 0 / 0</span>
-                        <span class="mw-viewtag" id="mwViewTag" style="display:none">（只读查看）</span>
-                        <button class="secondary-btn" id="mwEditBtn" onclick="toggleMonthlyViewMode()" style="display:none"><i class="fa-solid fa-pen"></i> <span id="mwEditBtnLabel">编辑</span></button>
-                    </div>
-                    <button class="modal-close" onclick="confirmCloseMonthlyModal()"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <div class="modal-body">
-                    <div class="bal-entry-head">
-                        <div class="form-group mw-member-group">
-                            <select class="text-input" id="monthlyMemberSelect"></select>
-                        </div>
-                        <div class="form-group be-ym-group">
-                            <div class="ym-pair">
-                                <div class="ym-nav">
-                                    <button type="button" class="ym-arrow" id="monthlyPrev" aria-label="上一个月">&lsaquo;</button>
-                                    <button type="button" class="ym-cur" id="monthlyInYear" title="点这里调出年月轮盘">2026年10月</button>
-                                    <button type="button" class="ym-arrow" id="monthlyNext" aria-label="下一个月">&rsaquo;</button>
-                                </div>
-                                <div class="ym-wheel" id="monthlyWheel" hidden>
-                                    <div class="ym-wheel-highlight"></div>
-                                    <div class="ym-wheel-col" id="monthlyWheelYears" role="listbox" aria-label="选择年份"></div>
-                                    <div class="ym-wheel-col" id="monthlyWheelMonths" role="listbox" aria-label="选择月份"></div>
-                                </div>
+                <!-- v1.42.1：删掉「月度盘点」标题，表上方两行控件整体搬进标题栏做成两行工具条，
+                     表格紧跟其后；Mac 与手机都只用这两行，不再压着标题 + 两行控件 = 三行 -->
+                <div class="modal-header mw-toolbar">
+                    <div class="mw-tool-row mw-tool-row-top">
+                        <div class="bal-entry-head">
+                            <div class="form-group mw-member-group">
+                                <select class="text-input" id="monthlyMemberSelect"></select>
                             </div>
-                            <select id="monthlyInMonth" hidden></select>
+                            <div class="form-group be-ym-group">
+                                <div class="ym-pair">
+                                    <div class="ym-nav">
+                                        <button type="button" class="ym-arrow" id="monthlyPrev" aria-label="上一个月">&lsaquo;</button>
+                                        <button type="button" class="ym-cur" id="monthlyInYear" title="点这里调出年月轮盘">2026年10月</button>
+                                        <button type="button" class="ym-arrow" id="monthlyNext" aria-label="下一个月">&rsaquo;</button>
+                                    </div>
+                                    <div class="ym-wheel" id="monthlyWheel" hidden>
+                                        <div class="ym-wheel-highlight"></div>
+                                        <div class="ym-wheel-col" id="monthlyWheelYears" role="listbox" aria-label="选择年份"></div>
+                                        <div class="ym-wheel-col" id="monthlyWheelMonths" role="listbox" aria-label="选择月份"></div>
+                                    </div>
+                                </div>
+                                <select id="monthlyInMonth" hidden></select>
+                            </div>
+                            <!-- v1.39.89：汇率输入条，只在「其他币种」模式下出现 -->
+                            <div class="form-group mw-fxstrip hidden" id="mwFxStrip"></div>
                         </div>
-                        <!-- v1.39.89：汇率输入条（每个币种一个小框），只在「其他币种」模式下出现。
-                             填一次，下面所有同币种的行都按这个汇率自动换算成人民币。 -->
-                        <div class="form-group mw-fxstrip hidden" id="mwFxStrip"></div>
-                        <!-- v1.39.74：加行 / 加列从表格最底下挪到「本人」这一行，抬头就能点 -->
-                        <!-- v1.39.76：去掉文字里的「＋」——按钮本身就有边框，再加个加号显得啰嗦 -->
+                        <div class="bal-entry-mode">
+                            <span class="mw-chkcount" id="mwChkCount" hidden>已核对 0 / 0</span>
+                            <span class="mw-viewtag" id="mwViewTag" style="display:none">（只读查看）</span>
+                            <button class="secondary-btn" id="mwEditBtn" onclick="toggleMonthlyViewMode()" style="display:none"><i class="fa-solid fa-pen"></i> <span id="mwEditBtnLabel">编辑</span></button>
+                        </div>
+                        <button class="modal-close" onclick="confirmCloseMonthlyModal()"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                    <div class="mw-tool-row mw-tool-row-btns">
                         <div class="form-group mw-addbtns">
                             <button type="button" class="btn-mini" id="mwAddAccountBtn"
                                     title="加一行：放钱的地方（支付宝 / 微信 / 工商银行 / 摩根…）">增加账户</button>
@@ -1204,14 +1202,17 @@
                             <button type="button" class="btn-mini hidden" id="mwHiddenBtn"
                                     title="打开收起来的列 / 账户">隐藏的</button>
                         </div>
+                        <div class="bal-entry-actions">
+                            <button class="secondary-btn" onclick="copyLastMonthBalances()"><i class="fa-solid fa-copy"></i> 沿用上期</button>
+                            <button class="secondary-btn" onclick="clearMonthlyInputs()"><i class="fa-solid fa-eraser"></i> 清空</button>
+                            <button class="secondary-btn" id="mwUndoBtn" onclick="undoLastMonthlySave()"
+                                    title="把这一页填的东西全撤掉，回到你刚打开这页的样子（已经保存过的数不受影响）" hidden>
+                                <i class="fa-solid fa-rotate-left"></i> 撤销这次填写</button>
+                        </div>
                     </div>
-                    <div class="bal-entry-actions">
-                        <button class="secondary-btn" onclick="copyLastMonthBalances()"><i class="fa-solid fa-copy"></i> 沿用上期</button>
-                        <button class="secondary-btn" onclick="clearMonthlyInputs()"><i class="fa-solid fa-eraser"></i> 清空</button>
-                        <button class="secondary-btn" id="mwUndoBtn" onclick="undoLastMonthlySave()"
-                                title="把这一页填的东西全撤掉，回到你刚打开这页的样子（已经保存过的数不受影响）" hidden>
-                            <i class="fa-solid fa-rotate-left"></i> 撤销这次填写</button>
-                    </div>
+                </div>
+                <div class="modal-body">
+                    <!-- v1.42.1：表上方的控件已全部搬进 .mw-toolbar，这里直接从表格开始 -->
                     <div id="monthlyEntryList" class="balance-entry-list"></div>
                 </div>
                 <div class="modal-footer">
@@ -1553,7 +1554,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.0').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.1').catch(() => {});
             });
         }
     </script>
