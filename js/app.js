@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.96';
+const APP_VERSION = '1.41.97';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -16242,24 +16242,44 @@ function renderReturnSummary(info) {
         amountId: 'retMonthAmount', rateId: 'retMonthRate', hintId: 'retMonthHint', hint: monthHint,
     };
 
-    // v1.41.84：「投资以来年化」和「累计收益」合成一张 —— 两张卡原本都在说"投资以来"，
-    // 一个是年化、一个是累计额+累计率，拆开摆看着像三件事实则一件事。合并后：
-    // 大字 = 累计赚了多少（金额），旁边 = 累计收益率，小字 = 折合年化。
-    // 年化仍不随月报/年报/总切换（它本来就是跨区间的指标）。
+    // v1.41.97：累计卡（retTotalAmount）跟顶部时间档走——选 2026 就只看 2026 的累计，
+    // 不再把 2025 及更早的老账背进来。年化是跨区间指标，只在"投资以来"口径出现。
     const cumAll = portfolioCumulative(monthsAll);
     const annual = (cumAll.cumulative !== null && cumAll.months > 0 && 1 + cumAll.cumulative > 0)
         ? Math.pow(1 + cumAll.cumulative, 12 / cumAll.months) - 1 : null;
-    const totalCard = {
-        label: '累计收益',
+    // 投资以来累计：作为参照卡，年化在这里。月报/年报档放它，避免和"今年累计"那张撞车。
+    const lifetimeCard = {
+        label: '投资以来累计',
         big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—',
         bigCls: rateClsOf(sumOf(monthsAll)),
         sub: cumAll.cumulative === null ? '还算不出' : pctText(cumAll.cumulative),
         subCls: rateClsOf(cumAll.cumulative),
-        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
+        amountId: 'retLifeAmount', rateId: 'retLifeRate', hintId: 'retLifeHint',
         hint: cumAll.cumulative === null
             ? (monthsAll.length ? '本金未知的月份跳过了，算不出累计率' : '还没有收益记录')
             : (cumAll.months >= 12 ? `年化 ${pctText(annual)} · 共 ${cumAll.months} 个月有记录`
                 : (cumAll.months ? `年化 ${pctText(annual)} · 只有 ${cumAll.months} 个月，折算波动大` : '还没有收益记录')),
+    };
+
+    // 主角累计卡：月报=今年1月→本月；年报=今年全年；全部=投资以来（此时与 lifetime 同口径）
+    const isAll = info.period === 'all';
+    const uptoMonth = info.period === 'month' && info.month ? info.month : null;
+    const scopeMonths = isAll ? monthsAll
+        : monthsAll.filter(m => Number(m.slice(0, 4)) === viewYear && (!uptoMonth || m <= uptoMonth));
+    const cumScope = portfolioCumulative(scopeMonths);
+    const totalCard = {
+        label: isAll ? '累计收益' : `${viewYear} 年累计`,
+        big: scopeMonths.length ? maskMoney(sumOf(scopeMonths)) : '—',
+        bigCls: rateClsOf(sumOf(scopeMonths)),
+        sub: cumScope.cumulative === null ? '还算不出' : pctText(cumScope.cumulative),
+        subCls: rateClsOf(cumScope.cumulative),
+        amountId: 'retTotalAmount', rateId: 'retTotalRate', hintId: 'retMonthsHint',
+        hint: cumScope.cumulative === null
+            ? (scopeMonths.length ? '本金未知的月份跳过了，算不出累计率' : '还没有收益记录')
+            : (isAll
+                ? (cumScope.months >= 12 ? `年化 ${pctText(annual)} · 共 ${cumScope.months} 个月有记录`
+                    : `年化 ${pctText(annual)} · 只有 ${cumScope.months} 个月，折算波动大`)
+                : `${viewYear} 年 ${cumScope.months} 个月连乘${uptoMonth ? ` · 至 ${ymd(uptoMonth)}` : ''}`),
     };
 
     const yMonths = monthsOf(viewYear);
@@ -16283,9 +16303,10 @@ function renderReturnSummary(info) {
             : '还没有收益记录',
     };
 
-    const slots = info.period === 'year' ? [yearCard, avgCard, totalCard]
+    // v1.41.97：累计卡(retTotalAmount)三档都在；月报/年报档用 lifetime 卡占位，避开"今年收益=今年累计"重复。
+    const slots = info.period === 'year' ? [avgCard, lifetimeCard, totalCard]
         : info.period === 'all' ? [avgCard, yearCard, totalCard]
-            : [monthCard, yearCard, totalCard];
+            : [monthCard, lifetimeCard, totalCard];
 
     // 卡上不再写"XX收益率"：百分数跟在金额后面一眼就懂，省下来的一行留给小字说明
     box.innerHTML = slots.map(c => {
@@ -16433,11 +16454,16 @@ function renderReturnTrend(ctx, chartType) {
     const rate = metric === 'rate' || metric === 'cumRate';
     const cumulative = metric === 'cumAmount' || metric === 'cumRate';
     const metricName = metric === 'cumAmount' ? '累计金额' : metric === 'cumRate' ? '累计收益率' : rate ? '收益率' : '收益';
-    // v1.41.96 累计口径：月报现在只画前后 5 个月的窗口，累计不能再"从窗口第一桶起"，
-    // 否则切到 10 月，累计金额只剩这 5 个月、跟顶部「累计收益」卡对不上。
-    // 改成每个桶都从最早那个月累加到本桶结束月（用现成的 returnSummary / portfolioCumulative，
-    // 和顶部累计卡同一套；本金未知的月份内部会跳过，不当 0%）。
+    // v1.41.97 累计口径：累计跟顶部时间档走——选了 2026 年就只看 2026 年的累计，
+    // 不再把 2025 及更早的老账背进来。用一个统一的"累计起点月"驱动：
+    //   全部 = 最早那个月（投资以来）；年报/月报 = 所选年份的 1 月（今年累计，月报到所选月为止）。
+    // 起点之前的桶返回 null（不画点），折线自然从所选年份 1 月起步。
+    // 金额用 returnSummary、累计率用 portfolioCumulative（本金未知月份内部跳过，不当 0%）。
     const allMonths = returnMonths();
+    const info = returnPeriodInfo();
+    const scopeStart = info.period === 'all'
+        ? (allMonths[0] || '')
+        : `${String(info.year || info.selYear || (info.month ? info.month.slice(0, 4) : '')).padStart(4, '0')}-01`;
     const values = buckets.map(b => {
         const bucketAmount = returnSummary(b.months).total;
         if (!cumulative) {
@@ -16446,7 +16472,8 @@ function renderReturnTrend(ctx, chartType) {
             return portfolioCumulative(b.months).cumulative;
         }
         const upto = b.months[b.months.length - 1];
-        const soFar = allMonths.filter(m => m <= upto);
+        if (upto < scopeStart) return null;   // 所选年份之前的桶不参与今年累计
+        const soFar = allMonths.filter(m => m >= scopeStart && m <= upto);
         if (metric === 'cumAmount') return Math.round(returnSummary(soFar).total * 100) / 100;
         return portfolioCumulative(soFar).cumulative;
     });

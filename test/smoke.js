@@ -4078,11 +4078,11 @@ async function run() {
             const html72 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
             const css72 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
 
-            // 卡片合并：三档都只剩 3 张卡，累计卡同时带金额 + 率 + 年化
+            // 卡片合并：三档都只剩 3 张卡（v1.41.97 月报/年报档用 lifetimeCard 占位避免重复）
             ok('源码：三档槽位都从 4 张降到 3 张',
-                src72.indexOf("[yearCard, avgCard, totalCard]") > 0 &&
+                src72.indexOf("[avgCard, lifetimeCard, totalCard]") > 0 &&
                 src72.indexOf("[avgCard, yearCard, totalCard]") > 0 &&
-                src72.indexOf("[monthCard, yearCard, totalCard]") > 0 &&
+                src72.indexOf("[monthCard, lifetimeCard, totalCard]") > 0 &&
                 src72.indexOf("[monthCard, annualCard, yearCard, totalCard]") < 0);
             ok('源码：累计卡大字是金额、旁边是累计率、小字含年化',
                 src72.indexOf("big: monthsAll.length ? maskMoney(sumOf(monthsAll)) : '—'") > 0 &&
@@ -4122,8 +4122,8 @@ async function run() {
                 src72.indexOf("['amount', 'rate', 'cumAmount', 'cumRate'].indexOf(m) >= 0") > 0);
             // v1.41.96：累计口径改成"从最早月累加到当前桶结束月"（月报只画 5 个月窗口后，
             // 不能只累加窗口内），仍用 returnSummary / portfolioCumulative，本金未知内部跳过。
-            ok('源码：累计金额从最早月加到当前桶、累计率用 portfolioCumulative 连乘，本金未知跳过',
-                src72.indexOf('const soFar = allMonths.filter(m => m <= upto)') > 0 &&
+            ok('源码：累计从所选档起始月加到当前桶、累计率用 portfolioCumulative 连乘，本金未知跳过',
+                src72.indexOf('allMonths.filter(m => m >= scopeStart && m <= upto)') > 0 &&
                 src72.indexOf('returnSummary(soFar).total') > 0 &&
                 src72.indexOf('portfolioCumulative(soFar).cumulative') > 0);
             ok('源码：三个非单期模式都收起饼图',
@@ -4614,7 +4614,8 @@ async function run() {
                 app79.indexOf("if (info.period === 'year')") > 0 &&
                 app79.indexOf('function setReturnGran(') < 0 &&
                 app79.indexOf('function activeReturnGran(') < 0 &&
-                app79.indexOf('const soFar = allMonths.filter(m => m <= upto)') > 0);
+                app79.indexOf('allMonths.filter(m => m >= scopeStart && m <= upto)') > 0 &&
+                app79.indexOf("const scopeStart = info.period === 'all'") > 0);
             ok('源码：日历跟随顶部(全部按年/月报高亮当月)、年份下拉与 setReturnCalMode 已删、点年份切顶部年报',
                 app79.indexOf('const byYear = info.period === \'all\';') > 0 &&
                 app79.indexOf('const curMonthKey = info.period === \'month\' ? info.month : null;') > 0 &&
@@ -4691,6 +4692,57 @@ async function run() {
             ok('实测：全部→按年格+标签"全部 · 按年"；月报→12 格+标签带年份、选中月格加 is-current',
                 !c.err && /按年/.test(c.allLabel || '') && c.allYears === 2 &&
                 /2026 年/.test(c.monthLabel || '') && c.hasCur && c.curMonth === '2026-10', cal);
+        }
+
+        // ---------- 80) v1.41.97：累计口径跟随顶部时间档 ----------
+        stage = '80';
+        console.log('\n--- stage 80：累计卡 / 累计线跟顶部时间 ---');
+        {
+            const app80 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+
+            // 实测：累计卡三档口径。2025 有收益，2026 有收益；选 2026 月报/年报时累计卡只算 2026
+            const cum = ev(`(function(){
+                try {
+                    var k=sheetAssetCats()[0].key;
+                    function bal(id,m,a){return {id:id,member:'本人',accountId:'a',cur:'CNY',cat:k,month:m,amount:a,updatedAt:1};}
+                    state.accounts=[{id:'a',name:'账户',kind:'asset',bucket:'growth',group:'',cur:'CNY',updatedAt:1}];
+                    state.balances=[
+                        bal('b0','2025-11',1000), bal('b1','2025-12',1100),
+                        bal('b2','2026-01',1200), bal('b3','2026-02',1300),
+                        bal('b4','2026-03',1500), bal('b5','2026-04',1700)
+                    ];
+                    function ret(m,v){return {id:'r'+m,member:'本人',accountId:'a',cur:'CNY',month:m,amount:v,updatedAt:1};}
+                    state.returns=[ret('2025-11',100),ret('2025-12',100),ret('2026-01',100),ret('2026-02',100),ret('2026-03',200),ret('2026-04',200)];
+                    state.transactions=[]; moneyVisible=true; state.balanceOwner='all';
+                    var out={};
+                    // 月报 2026-03：今年累计 = 100+100+200 = 400（不含 2025 的 200）
+                    state.returnPeriod='month'; state.returnYear=2026; state.returnMonth=3;
+                    renderReturnSummary(returnPeriodInfo());
+                    out.mLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
+                    out.mAmt=document.getElementById('retTotalAmount').textContent;
+                    // 年报 2026：今年累计 = 100+100+200+200 = 600
+                    state.returnPeriod='year'; state.returnYear=2026;
+                    renderReturnSummary(returnPeriodInfo());
+                    out.yLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
+                    out.yAmt=document.getElementById('retTotalAmount').textContent;
+                    // 全部：累计 = 100*2+100+100+200+200 = 800（投资以来）
+                    state.returnPeriod='all';
+                    renderReturnSummary(returnPeriodInfo());
+                    out.aLabel=document.querySelector('#retTotalAmount').closest('.ret-sum-card').querySelector('.report-label').textContent;
+                    out.aAmt=document.getElementById('retTotalAmount').textContent;
+                    out.hasLife=!!document.getElementById('retLifeAmount');
+                    return JSON.stringify(out);
+                } catch(err){ return JSON.stringify({err:String(err)}); }
+            })()`);
+            const cm = JSON.parse(cum || '{}');
+            ok('实测：月报累计卡=今年累计(只含2026)、年报=全年累计、全部=投资以来；三档各3卡',
+                !cm.err && /2026 年累计/.test(cm.mLabel || '') && cm.mAmt === '400' &&
+                /2026 年累计/.test(cm.yLabel || '') && cm.yAmt === '600' &&
+                /累计收益/.test(cm.aLabel || '') && cm.aAmt === '800', cum);
+            ok('源码：累计起点由 scopeStart 决定(全部=最早月，年报/月报=该年1月)，起点前的桶返回 null',
+                app80.indexOf('const scopeStart = info.period === \'all\'') > 0 &&
+                app80.indexOf('if (upto < scopeStart) return null;') > 0 &&
+                app80.indexOf("info.month.slice(0, 4) : '')).padStart(4, '0')}-01") > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
