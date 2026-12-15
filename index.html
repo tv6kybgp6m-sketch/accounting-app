@@ -627,15 +627,16 @@
                     <div class="chart-card drill-card">
                         <div class="chart-header ret-chart-head">
                             <div class="drill-toggle chart-type-toggle">
-                                <button class="type-ico-btn" data-ret-chart="line" title="折线图"><i class="fa-solid fa-chart-simple"></i></button>
+                                <button class="type-ico-btn" data-ret-chart="line" title="折线图"><i class="fa-solid fa-chart-line"></i></button>
                                 <button class="type-ico-btn" data-ret-chart="bar" title="柱状图"><i class="fa-solid fa-chart-column"></i></button>
                                 <button class="type-ico-btn" data-ret-chart="pie" title="饼图"><i class="fa-solid fa-chart-pie"></i></button>
                             </div>
+                            <!-- v1.42.0：收益率类排在前面、默认收益率；图表默认折线图 -->
                             <div class="drill-toggle" id="retMetric">
-                                <button class="gran-btn active" data-ret-metric="amount">收益额</button>
-                                <button class="gran-btn" data-ret-metric="rate">收益率</button>
-                                <button class="gran-btn" data-ret-metric="cumAmount" title="从第一笔开始，把每月收益一路累加">累计金额</button>
+                                <button class="gran-btn active" data-ret-metric="rate">收益率</button>
                                 <button class="gran-btn" data-ret-metric="cumRate" title="从第一笔开始，逐月连乘的累计收益率">累计收益率</button>
+                                <button class="gran-btn" data-ret-metric="amount">收益额</button>
+                                <button class="gran-btn" data-ret-metric="cumAmount" title="从第一笔开始，把每月收益一路累加">累计金额</button>
                             </div>
                         </div>
                         <div class="chart-container tall">
@@ -647,9 +648,10 @@
                         <!-- v1.41.96：日历时间跟随顶部「月报/年报/全部」，删掉自己的月/年开关与年份下拉 -->
                         <div class="chart-header ret-cal-head">
                             <span class="ret-cal-period" id="retCalPeriod"></span>
+                            <!-- v1.42.0：收益率排在前面并默认选中 -->
                             <div class="drill-toggle" id="retCalMetric">
-                                <button class="gran-btn active" data-ret-cal-metric="amount">收益额</button>
-                                <button class="gran-btn" data-ret-cal-metric="rate">收益率</button>
+                                <button class="gran-btn active" data-ret-cal-metric="rate">收益率</button>
+                                <button class="gran-btn" data-ret-cal-metric="amount">收益额</button>
                             </div>
                         </div>
                         <div class="ret-cal-grid" id="retCalGrid"></div>
@@ -1551,7 +1553,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.41.99').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.0').catch(() => {});
             });
         }
     </script>

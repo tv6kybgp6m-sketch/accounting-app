@@ -4696,7 +4696,7 @@ table.bill-stats {
 }
 .ret-cal-cell {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 3px; min-height: 68px; padding: 10px 6px; border-radius: var(--radius-lg);
+    gap: 3px; min-height: 54px; padding: 7px 6px; border-radius: var(--radius-lg);
     background: var(--bg-content); color: var(--text-secondary);
     border: 0.5px solid transparent; cursor: default;
 }
@@ -4740,7 +4740,7 @@ table.bill-stats {
 @media (max-width: 640px) {
     /* 手机上一行放 3 个月（年收益同样一行 3 年）；桌面维持 4 列不动 */
     .ret-cal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .ret-cal-cell { min-height: 56px; padding: 8px 4px; }
+    .ret-cal-cell { min-height: 46px; padding: 6px 4px; }
     .ret-cal-cell .rc-val { font-size: 13px; }
     .ret-cal-cell.unknown .rc-val { font-size: 12px; }
     .rc-note { text-align: left; }
@@ -4801,6 +4801,12 @@ table.bill-stats {
 html.mac-app #familyChangeCard .fc-top { display: flex; align-items: center; gap: 20px; }
 html.mac-app #familyChangeCard .fc-hero { margin: 0; flex: 0 0 auto; }
 html.mac-app #familyChangeCard .fc-parts { flex: 1 1 auto; margin-bottom: 0; }
+
+/* ===== v1.42.0：Mac 上家底变动总金额也加框，跟右边三格的浅色底框一致（原来只有三格有框，悬空一块很怪） ===== */
+html.mac-app #familyChangeCard .fc-hero {
+    padding: 12px 18px; border-radius: var(--radius-md);
+    background: var(--bg-content); min-width: 120px;
+}
 
 /* ===== v1.41.95：家底变动整卡文字居中 + 区间挪到总额下面 + 折线图固定鲜艳色 + 口径提醒收进折叠条 ===== */
 /* 整卡文字居中：标题、开关、总额、区间、三格、明细统一居中 */

@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.41.99';
+const APP_VERSION = '1.42.0';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -309,10 +309,11 @@ let state = {
     returnPeriod: 'month',
     returnYear: null,
     returnMonth: null,
-    returnChartType: 'bar',
-    returnCalMetric: 'amount',   // 月度格子：收益额 / 收益率
+    // v1.42.0：投资页默认改为「收益率 + 折线图」——投资看的是收益率，不是绝对金额。
+    returnChartType: 'line',
+    returnCalMetric: 'rate',     // v1.42.0 月度格子默认收益率（原 amount）
     tacTab: 'stats',           // 总资产变动模块：区间统计 / 变动趋势
-    returnMetric: 'amount',      // 主图：收益额 / 收益率
+    returnMetric: 'rate',        // v1.42.0 主图默认收益率（原 amount）
     returnCalMode: 'month',      // 月度格子：月收益（12 格）/ 年收益（按年一格）
     returnCalYear: null,         // 月收益视图看哪一年；null = 跟随页面年份
     returnGran: null,
@@ -9047,7 +9048,8 @@ function fcData() {
             caliber: 'net', title: info.title, member,
             open: b.open, close: b.close, total: b.delta,
             self: b.saved, market: b.profit, rest,
-            selfLabel: '结余', selfSub: '收入 − 支出（自己攒的）',
+            // v1.42.0：结余下面的说明从静态文字换成这个区间的具体收入/支出金额
+            selfLabel: '结余', selfSub: `收 ${maskMoney(b.income)} − 支 ${maskMoney(b.expense)}`,
             marketLabel: '市场赚的', marketSub: '投资收益',
             restLabel: '待核对 + 固定资产', restSub: b.balanced ? '对得上账' : '含未对上的差',
             caliberNote: '扣掉欠债 · 真正属于你的身家变化',
@@ -15839,8 +15841,8 @@ function setReturnChartType(t) {
 function setReturnMetric(m) {
     // v1.41.84：累计金额 / 累计收益率也进主图，四个模式都归一到 white-list
     state.returnMetric = ['amount', 'rate', 'cumAmount', 'cumRate'].indexOf(m) >= 0 ? m : 'amount';
-    // 收益率（单月或累计）没有"构成占比"可言，饼图无意义，退回柱状
-    if (state.returnMetric !== 'amount' && state.returnChartType === 'pie') state.returnChartType = 'bar';
+    // 收益率（单月或累计）没有"构成占比"可言，饼图无意义，退回折线（v1.42.0 默认折线）
+    if (state.returnMetric !== 'amount' && state.returnChartType === 'pie') state.returnChartType = 'line';
     document.querySelectorAll('#retMetric [data-ret-metric]').forEach(b =>
         b.classList.toggle('active', b.dataset.retMetric === state.returnMetric));
     document.querySelectorAll('#view-returns [data-ret-chart]').forEach(b =>

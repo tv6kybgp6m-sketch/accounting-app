@@ -4768,7 +4768,54 @@ async function run() {
                 app80.indexOf("info.month.slice(0, 4) : '')).padStart(4, '0')}-01") > 0);
         }
 
-        console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）') + ' ===');
+        console.log('\n--- stage 81：收益页默认收益率+折线 / 日历缩小 / 家底总金额框 ---');
+        {
+            const app81 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html81 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css81 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            // 源码：state 三处默认值（主图/日历默认 rate、图表默认 line）
+            ok('源码 v1.42.0：主图/日历默认收益率、图表默认折线',
+                app81.indexOf("returnChartType: 'line'") > 0 &&
+                app81.indexOf("returnCalMetric: 'rate'") > 0 &&
+                app81.indexOf("returnMetric: 'rate'") > 0);
+            // 源码：饼图退回改成 line（不再退回 bar）
+            ok('源码 v1.42.0：收益率模式下饼图退回折线（原退回柱状）',
+                app81.indexOf("state.returnChartType === 'pie') state.returnChartType = 'line'") > 0);
+
+            // HTML：走势图按钮顺序 收益率在前、active 在收益率；日历同样；折线图标 chart-line 且排第一
+            const retMetricBlock = html81.slice(html81.indexOf('id="retMetric"'), html81.indexOf('id="retMetric"') + 600);
+            const retCalBlock = html81.slice(html81.indexOf('id="retCalMetric"'), html81.indexOf('id="retCalMetric"') + 400);
+            const typeToggle = html81.slice(html81.indexOf('data-ret-chart="line"') - 200, html81.indexOf('data-ret-chart="pie"') + 60);
+            ok('HTML v1.42.0：走势图收益率按钮排在收益额前且默认 active',
+                retMetricBlock.indexOf('data-ret-metric="rate"') < retMetricBlock.indexOf('data-ret-metric="amount"') &&
+                /gran-btn active" data-ret-metric="rate"/.test(retMetricBlock) &&
+                retMetricBlock.indexOf('data-ret-metric="cumRate"') < retMetricBlock.indexOf('data-ret-metric="cumAmount"'));
+            ok('HTML v1.42.0：日历收益率按钮排在收益额前且默认 active',
+                retCalBlock.indexOf('data-ret-cal-metric="rate"') < retCalBlock.indexOf('data-ret-cal-metric="amount"') &&
+                /gran-btn active" data-ret-cal-metric="rate"/.test(retCalBlock));
+            ok('HTML v1.42.0：折线图标用 fa-chart-line 且排在第一位',
+                typeToggle.indexOf('data-ret-chart="line"') < typeToggle.indexOf('data-ret-chart="bar"') &&
+                /data-ret-chart="line"[^>]*><i class="fa-solid fa-chart-line"/.test(typeToggle));
+
+            // CSS：日历格子高度缩小（桌面 54 / 手机 46）、Mac 总金额加框
+            ok('CSS v1.42.0：收益日历格子高度缩小（桌面54/手机46）',
+                /\.ret-cal-cell \{[\s\S]*?min-height: 54px; padding: 7px 6px/.test(css81) &&
+                /\.ret-cal-cell \{ min-height: 46px; padding: 6px 4px/.test(css81));
+            ok('CSS v1.42.0：Mac 家底总金额 .fc-hero 加浅色底框',
+                /html\.mac-app #familyChangeCard \.fc-hero \{[\s\S]*?background: var\(--bg-content\)/.test(css81));
+
+            // 源码：结余副标题换成具体金额（收 X − 支 Y）
+            ok('源码 v1.42.0：结余说明换成具体收入/支出金额',
+                app81.indexOf('selfSub: `收 ${maskMoney(b.income)} − 支 ${maskMoney(b.expense)}`') > 0);
+
+            // 实测：默认 state 值确实是 rate + line
+            const defs = ev(`(function(){return {m:state.returnMetric,c:state.returnCalMetric,t:state.returnChartType};})()`);
+            ok('实测：默认 state 主图/日历=rate、图表=line',
+                defs.m === 'rate' && defs.c === 'rate' && defs.t === 'line', defs);
+        }
+
+        console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));
         failures++;
