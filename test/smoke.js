@@ -5008,18 +5008,17 @@ async function run() {
                 xss84 && xss84.imgs === 0 && xss84.hasGoBtn &&
                 typeof xss84.text === 'string' && xss84.text.indexOf('<img') >= 0, xss84);
 
-            // ===== 月度盘点：X 钉右上角 / Mac 低频按钮靠右 / 手机只读标签隐藏 =====
-            ok('CSS v1.42.3：X 按钮绝对定位钉在第一行右上角',
-                css84.indexOf('#monthlyModal .mw-tool-row-top { position: relative; padding-right: 38px; }') > 0 &&
-                /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,160}position: absolute; right: 0; top: 50%/.test(css84));
-            ok('CSS v1.42.3：Mac 高频按钮靠左、低频的「增加账户 / 增加列」靠右',
-                /@media \(min-width: 641px\) \{[\s\S]{0,240}#monthlyModal \.mw-tool-row-btns \.bal-entry-actions \{ order: 1; margin-right: auto; \}/.test(css84) &&
-                /@media \(min-width: 641px\) \{[\s\S]{0,320}#monthlyModal \.mw-tool-row-btns \.mw-addbtns \{ order: 2; \}/.test(css84) &&
+            // ===== 月度盘点：X 钉弹窗顶角 / 高低频按钮分区 / 手机只读标签隐藏（v1.42.4 起手机也生效） =====
+            ok('CSS v1.42.4：工具条 relative，X 绝对定位钉在弹窗右上角（带 safe-area）',
+                css84.indexOf('#monthlyModal .modal-header.mw-toolbar { position: relative; }') > 0 &&
+                /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,160}position: absolute; right: 8px; top: calc\(8px \+ env\(safe-area-inset-top/.test(css84));
+            ok('CSS v1.42.4：高频按钮靠左、低频的「增加账户 / 增加列 / 隐藏的」靠右（不再限定 Mac）',
                 css84.indexOf('#monthlyModal .mw-tool-row-btns .bal-entry-actions { order: 1; margin-right: auto; }') > 0 &&
-                css84.indexOf('#monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }') > 0);
-            ok('CSS v1.42.3：手机只读模式隐藏「(只读查看)」标签，编辑按钮仍靠右',
-                /@media \(max-width: 640px\) \{[\s\S]{0,300}#monthlyModal \.mw-tool-row-top \.mw-viewtag \{ display: none !important; \}/.test(css84) &&
-                css84.indexOf('#monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; }') > 0);
+                css84.indexOf('#monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }') > 0 &&
+                css84.indexOf('/* ---- v1.42.4') < css84.indexOf('.monthly-selfcheck.msc-footer'));
+            ok('CSS v1.42.4：手机只读模式隐藏「(只读查看)」标签，编辑按钮钉第一行顶部靠右',
+                /@media \(max-width: 640px\) \{[\s\S]{0,360}#monthlyModal \.mw-tool-row-top \.mw-viewtag \{ display: none !important; \}/.test(css84) &&
+                css84.indexOf('#monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; align-self: flex-start; }') > 0);
             ok('v1.42.3：按用户要求，「清空 / 撤销这次填写」文案和行为保持原样',
                 html84.indexOf('onclick="clearMonthlyInputs()"><i class="fa-solid fa-eraser"></i> 清空</button>') > 0 &&
                 html84.indexOf('id="mwUndoBtn" onclick="undoLastMonthlySave()"') > 0 &&
@@ -5040,6 +5039,40 @@ async function run() {
             ok('实测：重排后 X / 只读标签在第一行，高低频按钮同在第二行，两行结构不变',
                 dom84 && dom84.closeInTop && dom84.viewTagInTop && dom84.highInRow &&
                 dom84.lowInRow && dom84.twoRows === 2, dom84);
+        }
+
+        console.log('\n--- stage 85：手机端汇率条独占一排 / X 顶角 / 按钮分区 ---');
+        {
+            const css85 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+
+            ok('CSS v1.42.4：手机上汇率条强制 100% 换行、独占一排（不再挤成员/年月）',
+                /@media \(max-width: 640px\) \{[\s\S]{0,200}#monthlyModal \.mw-tool-row-top \.bal-entry-head \.mw-fxstrip \{[\s\S]{0,120}flex: 1 1 100%; justify-content: flex-start; margin-bottom: 0;/.test(css85));
+            ok('CSS v1.42.4：新版块明确覆盖 X 顶角 + 高低频分区（版本注释在位）',
+                css85.indexOf('/* ---- v1.42.4：工具条再排 —— X 钉弹窗顶角 / 汇率条独占一排 / 按钮分区（手机+Mac） ---- */') > 0);
+
+            // 实测：DOM 结构里汇率条仍在第一行容器内、四个按钮组都在，X 与关闭回调都在
+            const dom85 = ev(`(function(){
+                var hd = document.querySelector('#monthlyModal .modal-header.mw-toolbar');
+                var top = hd ? hd.querySelector('.mw-tool-row-top') : null;
+                var fx = hd ? hd.querySelector('#mwFxStrip') : null;
+                var mode = top ? top.querySelector('.bal-entry-mode') : null;
+                var editBtn = document.getElementById('mwEditBtn');
+                var addBtn = document.getElementById('mwAddAccountBtn');
+                var addCol = document.getElementById('mwAddColBtn');
+                var hiddenBtn = document.getElementById('mwHiddenBtn');
+                var closeBtn = document.getElementById('monthlyModal') && document.querySelector('#monthlyModal .modal-close');
+                return {
+                    fxInHead: !!(top && top.querySelector('.bal-entry-head') && top.querySelector('.bal-entry-head').contains(fx)),
+                    modeInTop: !!(top && mode && top.contains(mode)),
+                    hasEdit: !!editBtn,
+                    hasAdd: !!addBtn && !!addCol,
+                    hasHidden: !!hiddenBtn,
+                    closeCallsConfirm: !!(closeBtn && (closeBtn.getAttribute('onclick')||'').indexOf('confirmCloseMonthlyModal') >= 0)
+                };
+            })()`);
+            ok('实测：汇率条仍在第一行容器内、编辑/增加账户/增加列/隐藏的按钮与关闭回调都在',
+                dom85 && dom85.fxInHead && dom85.modeInTop && dom85.hasEdit &&
+                dom85.hasAdd && dom85.hasHidden && dom85.closeCallsConfirm, dom85);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

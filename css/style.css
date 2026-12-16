@@ -3327,23 +3327,26 @@ body.cat-dragging {
 /* 标题栏的淡蓝渐变本来衬「月度盘点」四个字，标题删了就收敛成很淡的一层，别让两行工具条整块发蓝 */
 #monthlyModal .modal-header.mw-toolbar { background: linear-gradient(180deg, rgba(10, 122, 255, .04), rgba(10, 122, 255, 0)); }
 
-/* ---- v1.42.3：工具条重排 ---- */
-/* X 从第一行的流里拿出来，绝对定位钉在工具条右上角。
-   原来它排在「已核对 /（只读查看）/ 编辑」后面，只读时那几个一多就把它挤到最边甚至挤出可视区。 */
-#monthlyModal .mw-tool-row-top { position: relative; padding-right: 38px; }
+/* ---- v1.42.4：工具条再排 —— X 钉弹窗顶角 / 汇率条独占一排 / 按钮分区（手机+Mac） ---- */
+/* X 相对整个工具条定位（不是第一行），编辑和只读下都在弹窗最右上角；
+   顶边距带上 safe-area，避免 iOS 刘海/状态栏盖住。第一行右侧留 38px 给 X，别让「编辑」被压到。 */
+#monthlyModal .modal-header.mw-toolbar { position: relative; }
+#monthlyModal .mw-tool-row-top { padding-right: 38px; }
 #monthlyModal .mw-tool-row-top .modal-close {
-    position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin: 0;
+    position: absolute; right: 8px; top: calc(8px + env(safe-area-inset-top, 0px)); margin: 0;
+    transform: none;
 }
-/* Mac 宽屏：高频的「沿用上期 / 清空 / 撤销」留在左边，低频的「增加账户 / 增加列 / 隐藏的」挪到最右。
-   HTML 里低频组在前，所以用 order 交换视觉顺序；margin-right:auto 把两组之间的空档顶开。 */
-@media (min-width: 641px) {
-    #monthlyModal .mw-tool-row-btns .bal-entry-actions { order: 1; margin-right: auto; }
-    #monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }
-}
-/* 手机窄屏：只读标签只是解释文字，夹在年月和「编辑」之间最挤，收掉它；编辑按钮仍靠右 */
+/* 高频「沿用上期 / 清空 / 撤销」靠左、低频「增加账户 / 增加列 / 隐藏的」靠右 —— Mac 与手机一致。
+   HTML 里低频组在前，用 order 交换视觉顺序；margin-right:auto 把两组之间的空档顶开。 */
+#monthlyModal .mw-tool-row-btns .bal-entry-actions { order: 1; margin-right: auto; }
+#monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }
+/* 手机窄屏：汇率条强制换到成员/年月下面独占一整排，不再把「编辑 / X」挤到可视区外 */
 @media (max-width: 640px) {
+    #monthlyModal .mw-tool-row-top .bal-entry-head .mw-fxstrip {
+        flex: 1 1 100%; justify-content: flex-start; margin-bottom: 0;
+    }
     #monthlyModal .mw-tool-row-top .mw-viewtag { display: none !important; }
-    #monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; }
+    #monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; align-self: flex-start; }
 }
 
 .monthly-selfcheck.msc-footer { margin-top: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-card); border: 0.5px solid var(--divider, var(--border)); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
