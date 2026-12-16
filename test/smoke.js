@@ -1913,7 +1913,9 @@ async function run() {
         // ---------- 41) v1.41.49：Mac 自动备份文件名改成日期打头 + 本地时间 ----------
         stage = '41';
         const swift41 = fs.readFileSync(path.join(REPO, 'native', 'Bookkeeping.swift'), 'utf8');
-        const snap41 = swift41.slice(swift41.indexOf('func snapshot()'), swift41.indexOf('func snapshot()') + 900);
+        // v1.42.2：写盘逻辑抽进 writeSnapshotContent()，snapshot() 只剩兜底重试；
+        // 这里改取整段落盘函数，别再靠 900 字符窗口猜位置。
+        const snap41 = swift41.slice(swift41.indexOf('func writeSnapshotContent('), swift41.indexOf('func writeSnapshot(args:'));
         ok('快照名改成日期打头、设备本地时间（不再是 UTC 的 Z）',
             snap41.indexOf('fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"') >= 0 &&
             snap41.indexOf('fmt.timeZone = .current') >= 0 &&
@@ -3450,8 +3452,8 @@ async function run() {
             ok('保险丝③：账本为空时「存为 iCloud 同步文件」先拦一道（它盖的是唯一那份异地副本）',
                 app63.indexOf('function ledgerLooksEmpty()') >= 0 &&
                 app63.indexOf('if (ledgerLooksEmpty()) {') >= 0 &&
-                // v1.41.78：文件名改成一天一份，文案里跟着显示今天那份的名字
-                app63.indexOf('继续会把 iCloud 里那份今天的账本（${icloudSyncFileName()}）盖成空的') >= 0);
+                // v1.42.2：iCloud 固定一份，文案里跟着显示那份固定名
+                app63.indexOf('继续会把 iCloud 里那份账本（${icloudSyncFileName()}）盖成空的') >= 0);
             ok('  ↳ 同一处修掉「假备份」：固定名导出不再重置上次备份时间',
                 app63.indexOf("const asBackup = opts.asBackup !== false;") >= 0 &&
                 app63.indexOf('if (asBackup) markExported();') >= 0 &&
@@ -3715,9 +3717,11 @@ async function run() {
             const src67 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
             const swift67 = fs.readFileSync(path.join(REPO, 'native', 'Bookkeeping.swift'), 'utf8');
 
-            // 文件名：一天一份、带日期
-            ok('iCloud 同步文件名日期打头（列宽窄也不会把日期截掉）',
-                ev(`icloudSyncFileName(new Date(2026, 10, 25))`) === '2026-11-25-记账本.json',
+            // v1.42.2：文件名固定一份，传任何日期都不变（不再按天攒副本）
+            ok('iCloud 同步文件名固定 bookkeeping-sync.json（传日期也不变）',
+                ev(`icloudSyncFileName(new Date(2026, 10, 25))`) === 'bookkeeping-sync.json' &&
+                ev(`icloudSyncFileName(new Date(2026, 11, 16))`) === 'bookkeeping-sync.json' &&
+                ev(`icloudSyncFileName()`) === 'bookkeeping-sync.json',
                 ev(`icloudSyncFileName(new Date(2026, 10, 25))`));
 
             // 计数：只数真正跟钱有关的几类
@@ -3762,8 +3766,8 @@ async function run() {
             const g = gate ? JSON.parse(gate) : {};
             ok('本机是空的 → 一次都没往 iCloud 写（以前 3 秒后就把那份盖成空的）',
                 g.blockedWrites === 0 && g.blockedFlag === true, g);
-            ok('「清空全部」放行时确实写了，文件名是日期打头的，且放行只用一次',
-                g.allowedWrites === 1 && /^\d{4}-\d{2}-\d{2}-记账本\.json$/.test(g.name || '') && g.once === false, g);
+            ok('「清空全部」放行时确实写了，文件名是固定那份，且放行只用一次',
+                g.allowedWrites === 1 && g.name === 'bookkeeping-sync.json' && g.once === false, g);
 
             ok('设置里会写明「本机是空的，已停止覆盖 iCloud」+ 当前文件名',
                 src67.indexOf('本机是空的，已停止覆盖 iCloud') > 0 && src67.indexOf('文件名: ${fileStr}') > 0);
@@ -4891,6 +4895,83 @@ async function run() {
             ok('实测：两行工具条在 header、表格独占 body、标题确已删除',
                 !dom.err && dom.rows === 2 && dom.headInHeader && dom.actionsInHeader &&
                 dom.addInHeader && dom.wheelInHeader && dom.listInBody && dom.bodyDirectList && dom.titleGone, dom);
+        }
+
+        console.log('\n--- stage 83：iCloud 固定一份 / 本地改了就留档 / cloudAvailable 补齐 ---');
+        {
+            const app83 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const swift83 = fs.readFileSync(path.join(REPO, 'native', 'Bookkeeping.swift'), 'utf8');
+
+            ok('v1.42.2：iCloud 文件名固定，scheduleICloudSync 不再被 iCloudSyncEnabled 挡住',
+                app83.indexOf("return 'bookkeeping-sync.json';") > 0 &&
+                /function scheduleICloudSync\(\) \{\s*if \(iCloudSyncTimer\)/.test(app83) &&
+                app83.indexOf('// v1.42.2：本地快照也走这条链') > 0 &&
+                app83.indexOf('if (!isElectron()) return;') > 0);
+            ok('v1.42.2：syncToICloud 把同源内容推给原生做本地快照，云端写入仍受开关控制',
+                app83.indexOf("typeof window.electronAPI.writeSnapshot === 'function'") > 0 &&
+                app83.indexOf('JSON.stringify(envelope, null, 2)') > 0 &&
+                app83.indexOf('JSON.stringify(payload, null, 2)') > 0 &&
+                app83.indexOf('if (iCloudSyncEnabled) {') > 0);
+            ok('v1.42.2：Swift 桥接新增 writeSnapshot，落盘抽出 writeSnapshotContent',
+                swift83.indexOf("writeSnapshot: function (text) { return api._call('writeSnapshot', [text]); },") > 0 &&
+                swift83.indexOf('case "writeSnapshot":') > 0 &&
+                swift83.indexOf('func writeSnapshot(args: [Any], id: Int) {') > 0 &&
+                swift83.indexOf('func writeSnapshotContent(_ content: String) -> Bool {') > 0 &&
+                swift83.indexOf('try? data.write(to: dest, options: [.atomic])') < 0);
+            ok('v1.42.2：snapshot() 兜底只重试网页推来的内容，不再读 iCloud 目录',
+                /func snapshot\(\) \{\s*guard let content = lastPushedContent else \{ return \}\s*_ = writeSnapshotContent\(content\)\s*\}/.test(swift83) &&
+                /func snapshot\(\)[\s\S]{0,200}\}/.test(swift83) &&
+                (swift83.match(/func snapshot\(\)[\s\S]{0,200}\}/) || [''])[0].indexOf('readICloudString') < 0);
+            ok('v1.42.2：listBackups 补齐 cloudAvailable 与 lastSnapshot（修掉换壳遗留的 bug）',
+                swift83.indexOf('"cloudAvailable": icloudAvailable(),') > 0 &&
+                swift83.indexOf('"lastSnapshot": lastSnapshotStatus ?? NSNull()') > 0);
+            ok('v1.42.2：备份历史显示上次留档时间/失败原因，攒太多给软提醒（不代删）',
+                app83.indexOf('const st = (info && info.lastSnapshot) || null;') > 0 &&
+                app83.indexOf('上次留档失败：') > 0 &&
+                app83.indexOf('上次留档 ${isNaN(sat)') > 0 &&
+                app83.indexOf('if (list.length > 200)') > 0);
+
+            // 实测：iCloud 关掉时，本地快照照样推（这是修复的关键）
+            const push = await ev(`(function () {
+                window.__snaps = []; window.__cloud = null;
+                window.electronAPI = {
+                    isElectron: true,
+                    writeSnapshot: function (t) { window.__snaps.push(t); return Promise.resolve({written:true}); },
+                    icloud: { writeData: function (p,e,n) { window.__cloud = {name:n}; return Promise.resolve('ok'); } }
+                };
+                var oldTx = state.transactions;
+                state.transactions = [{id:'snap83', amount:1, date:'2026-12-16'}];
+                iCloudSyncEnabled = false;
+                __icloudHasRecords = false; __icloudAllowEmptyWrite = false; __icloudEmptyBlocked = false;
+                return syncToICloud().then(function () {
+                    var r = { pushed: window.__snaps.length, size: window.__snaps.length ? window.__snaps[0].length : 0,
+                              cloud: window.__cloud };
+                    state.transactions = oldTx;
+                    delete window.electronAPI;
+                    return JSON.stringify(r);
+                });
+            })()`);
+            const p = push ? JSON.parse(push) : {};
+            ok('实测：iCloud 不可用时不写云端，但本地快照仍推了一份可导入的账本',
+                p.pushed === 1 && p.size > 100 && !p.cloud, p);
+
+            // 实测：备份历史能显示失败原因
+            const bh = await ev(`(function(){
+                window.electronAPI = {
+                    isElectron: true,
+                    listBackups: function(){ return Promise.resolve({ snapshots:[{date:new Date().toISOString(),bytes:345921}],
+                        cloudAvailable:true, lastSnapshot:{ok:false,reason:'目录不可写'} }); },
+                    openBackupFolder: function(){ return Promise.resolve('ok'); }
+                };
+                return renderBackupHistory().then(function(){
+                    var t = document.getElementById('backupHistorySub').textContent;
+                    delete window.electronAPI;
+                    return t;
+                });
+            })()`);
+            ok('实测：上次留档失败时备份历史明说原因，不再只显示「N 份、X 天前」',
+                typeof bh === 'string' && bh.indexOf('本机已保留 1 份快照') >= 0 &&
+                bh.indexOf('上次留档失败：目录不可写') >= 0, bh);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

@@ -7,9 +7,11 @@ import UniformTypeIdentifiers
 // MARK: - 路径常量
 let ICLOUD_BASE = ("~/Library/Mobile Documents/com~apple~CloudDocs" as NSString).expandingTildeInPath
 let ICLOUD_DIR_NAME = "记账本"
-// iCloud 那份现在是「一天一个文件、日期打头」：2026-11-25-记账本.json
-// v1.41.79 把日期挪到最前面（原来 bookkeeping-sync-2026-11-25.json 前缀太长，列宽一窄日期就被截掉）。
-// 下面三个常量只为"以前留下的文件仍然要能读"：老固定名 + v1.41.78 那一版日期在后的名字。
+// v1.42.2 起 iCloud 只保留固定一份 bookkeeping-sync.json，每次改动原子覆盖（回到 v1.41.78 之前）。
+// 下面两个常量只为"11-25 到 12-16 之间按天命名留下的老文件仍然要能读"：
+//   · 2026-11-25-记账本.json          ← v1.41.79 起
+//   · bookkeeping-sync-2026-11-25.json ← v1.41.78 那一版（同前缀，走 SYNC_PREFIX）
+// 历史文件不删不改名；要清理请用户在 Finder 里自己确认后处理。
 let SYNC_FILENAME = "bookkeeping-sync.json"
 let SYNC_PREFIX = "bookkeeping-sync"
 let SYNC_SUFFIX_DATED = "-记账本.json"
@@ -18,10 +20,10 @@ func icloudDirURL() -> URL {
     return URL(fileURLWithPath: (ICLOUD_BASE as NSString).appendingPathComponent(ICLOUD_DIR_NAME))
 }
 
-// 这个文件名是不是"同步用的那份账本"。三种都算：
+// 这个文件名是不是"同步用的那份账本"。三种都算（v1.42.2 起写的是第三种，前两种只用于兼容旧文件）：
 //   · 2026-11-25-记账本.json          ← v1.41.79 起
 //   · bookkeeping-sync-2026-11-25.json ← v1.41.78 那一版
-//   · bookkeeping-sync.json            ← 更早的固定名
+//   · bookkeeping-sync.json            ← 更早的固定名，也是现在写回的那一份
 // 别的 json（手机导出的、用户自己放的）不算，免得把它们当成"当前那份"。
 func isICloudSyncFileName(_ name: String) -> Bool {
     guard name.lowercased().hasSuffix(".json") else { return false }
@@ -74,6 +76,7 @@ let BRIDGE_JS = """
       openFile: function (opts) { return api._call('openFile', [opts]); },
       listBackups: function () { return api._call('listBackups', []); },
       openBackupFolder: function () { return api._call('openBackupFolder', []); },
+      writeSnapshot: function (text) { return api._call('writeSnapshot', [text]); },
       icloud: {
         isAvailable: function () { return api._call('icloud.isAvailable', []); },
         readData: function () { return api._call('icloud.readData', []); },
@@ -111,7 +114,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var icloudSource: DispatchSourceFileSystemObject?
     var lastIcloudContent: String?
     var snapshotTimer: Timer?
-    var lastSnapshotContent: String?   // 上一次已落盘快照的内容；内容没变就跳过，避免每 10 分钟攒一堆一模一样的
+    var lastSnapshotContent: String?   // 上一次已落盘快照的内容；内容没变就跳过，避免攒一堆一模一样的
+    var lastPushedContent: String?     // v1.42.2：网页最近一次推来的当前存档（Timer / 退出兜底用）
+    var lastSnapshotStatus: [String: Any]?  // v1.42.2：上次留档结果，回报给「备份历史」显示
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bundle = Bundle.main
@@ -154,7 +159,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         webView = WKWebView(frame: rect, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.customUserAgent = "BookkeepingMacApp/1.42.1"
+        webView.customUserAgent = "BookkeepingMacApp/1.42.2"
 
         window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "记账本 Bookkeeping"
@@ -318,6 +323,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             listBackups(id: id)
         case "openBackupFolder":
             openBackupFolder(id: id)
+        case "writeSnapshot":
+            writeSnapshot(args: args, id: id)
         case "icloud.isAvailable":
             respond(id: id, ok: true, result: icloudAvailable())
         case "icloud.readData":
@@ -393,7 +400,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
             }
         }
         snaps.sort { (($0["date"] as? String) ?? "") > (($1["date"] as? String) ?? "") }
-        respond(id: id, ok: true, result: ["snapshots": snaps])
+        // v1.42.2：补齐 cloudAvailable（网页备份提醒从 Electron 时代起就一直在读这个字段，
+        // 换到原生壳后没跟着加，导致「有快照 + 开了 iCloud 就不提醒」这条判断从来没生效过）；
+        // lastSnapshot 供「备份历史」显示上次留档时间 / 失败原因，不再静默。
+        respond(id: id, ok: true, result: [
+            "snapshots": snaps,
+            "cloudAvailable": icloudAvailable(),
+            "lastSnapshot": lastSnapshotStatus ?? NSNull()
+        ])
     }
 
     func openBackupFolder(id: Int) {
@@ -459,7 +473,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let envelope = args.count > 1 ? args[1] : nil
         let chosen = (envelope is NSNull || envelope == nil) ? payload : envelope
         guard let obj = chosen else { respond(id: id, ok: false, result: "没有可写内容"); return }
-        // v1.41.78：第三个参数是文件名（网页给的是带日期的一天一份）。老版网页不给就退回固定名。
+        // 第三个参数是文件名（v1.42.2 起网页给的是固定名 bookkeeping-sync.json）。老版网页不给就退回固定名。
         var name = SYNC_FILENAME
         if args.count > 2, let n = args[2] as? String, isICloudSyncFileName(n) {
             name = n
@@ -509,7 +523,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         }
     }
 
-    // MARK: 本地快照：内容有变化才留一份（改了数据或同步回来有变化才写；没变化不写，避免无变化时每 10 分钟攒一堆一样的）
+    // MARK: 本地快照：内容有变化才留一份
+    // v1.42.2：改由网页在每次保存（3 秒防抖）后把当前存档推过来，不再让原生自己去读 iCloud 目录。
+    // 老写法 snapshot() 依赖 readICloudString()，目录读不到 / 按天命名一变都会静默 return 且毫无提示，
+    // 11-25 之后就这么停了 21 天没人发现。现在写盘结果还会回报给「备份历史」。
     func primeSnapshotBaseline() {
         // 启动时把"最新一份已有快照"的内容当作基线：这样重启后若数据没变，不会立刻又写一份重复的
         let dir = backupsDirURL()
@@ -523,11 +540,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         lastSnapshotContent = try? String(contentsOf: newest, encoding: .utf8)
     }
 
-    func snapshot() {
-        guard let content = readICloudString() else { return }
-        guard content != lastSnapshotContent else { return }   // 内容没变就跳过，不写重复快照
-        lastSnapshotContent = content
-        guard let data = content.data(using: .utf8) else { return }
+    // 真正落盘：返回是否新写了一份；内容没变属于正常跳过，不算失败。
+    func writeSnapshotContent(_ content: String) -> Bool {
+        guard content != lastSnapshotContent else { return false }
+        guard let data = content.data(using: .utf8) else {
+            lastSnapshotStatus = ["ok": false, "reason": "内容无法转码"]
+            return false
+        }
         // v1.41.49：文件名改成「日期打头 + 设备本地时间」。
         // 旧写法用 ISO8601DateFormatter（UTC），文件名里的 Z 时间比北京时间早 8 小时，
         // 且 "bookkeeping-" 前缀 + T/Z 让名字又长又看不出是哪天；Finder 按名称排序时
@@ -538,7 +557,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"           // 冒号在 Finder 里显示不友好，用短横线
         let name = "\(fmt.string(from: Date())).json"
         let dest = backupsDirURL().appendingPathComponent(name)
-        try? data.write(to: dest, options: [.atomic])
+        do {
+            try FileManager.default.createDirectory(at: backupsDirURL(), withIntermediateDirectories: true)
+            try data.write(to: dest, options: [.atomic])
+            lastSnapshotContent = content
+            lastSnapshotStatus = ["ok": true, "at": Date().ISO8601Format()]
+            return true
+        } catch {
+            lastSnapshotStatus = ["ok": false, "reason": error.localizedDescription]
+            return false
+        }
+    }
+
+    // 网页每次保存后推当前存档过来；内容与 iCloud 那份同源，可直接被「导入 / 合并」恢复
+    func writeSnapshot(args: [Any], id: Int) {
+        guard let content = args.first as? String, !content.isEmpty else {
+            respond(id: id, ok: false, result: "没有可写内容")
+            return
+        }
+        lastPushedContent = content
+        let wrote = writeSnapshotContent(content)
+        respond(id: id, ok: true, result: ["written": wrote])
+    }
+
+    // Timer 与退出前的兜底：只重试网页最后推来的那份，彻底不再碰 iCloud 目录
+    func snapshot() {
+        guard let content = lastPushedContent else { return }
+        _ = writeSnapshotContent(content)
     }
 
     // 红色关闭按钮 = 隐藏窗口（后台留着），不直接退出；
