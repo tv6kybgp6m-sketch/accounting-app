@@ -5075,16 +5075,17 @@ async function run() {
                 dom85.hasAdd && dom85.hasHidden && dom85.closeCallsConfirm, dom85);
         }
 
-        console.log('\n--- stage 86：只读态手机端两行居中 / 按钮等高圆角 ---');
+        console.log('\n--- stage 86：手机端工具条重排 / 按钮等高圆角 ---');
         {
             const css86 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
-            ok('CSS v1.42.5：只读态手机拆两层容器，成员/年月/编辑/汇率条直接排布',
-                css86.indexOf('/* ---- v1.42.5') > 0 &&
-                /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.bal-entry-head,\s*[\s\S]{0,160}display: contents;/.test(css86));
-            ok('CSS v1.42.5：第一行本人/年月 order 1/2，编辑钉 X 左，汇率条 order 10 换行居中',
-                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }') > 0 &&
-                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }') > 0 &&
-                /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.mw-fxstrip \{[\s\S]{0,120}order: 10; flex: 0 0 100%; justify-content: center;/.test(css86));
+            ok('CSS v1.42.7：只读/编辑两态共用骨架，拆两层容器（不再只限 .mw-viewmode）',
+                css86.indexOf('/* ---- v1.42.7') > 0 &&
+                /#monthlyModal \.mw-tool-row-top \.bal-entry-head,\s*#monthlyModal \.mw-tool-row-top \.bal-entry-mode \{ display: contents; \}/.test(css86));
+            ok('CSS v1.42.7：第一行靠左本人 order 1 / 年月 order 2，编辑钉 X 左，汇率条 order 10 靠左',
+                /#monthlyModal \.mw-tool-row-top \{[\s\S]{0,140}flex-wrap: wrap; justify-content: flex-start;/.test(css86) &&
+                /#monthlyModal \.mw-tool-row-top \.mw-member-group \{[\s\S]{0,100}order: 1;/.test(css86) &&
+                /#monthlyModal \.mw-tool-row-top \.be-ym-group \{[\s\S]{0,100}order: 2;/.test(css86) &&
+                /#monthlyModal \.mw-tool-row-top \.bal-entry-head \.mw-fxstrip \{[\s\S]{0,160}order: 10; flex: 0 0 100%; justify-content: flex-start;/.test(css86));
             ok('CSS v1.42.5：只读态整行隐藏「增加账户/增加列/沿用上期/清空/撤销」',
                 css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }') > 0);
             ok('CSS v1.42.5：第一排控件统一高度 36px、统一大圆角 radius-lg',
@@ -5096,8 +5097,8 @@ async function run() {
         {
             const css87 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
             const app87 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
-            ok('CSS v1.42.6：只读态编辑按钮绝对定位钉在 X 左边（right:52px）',
-                /#monthlyModal\.mw-viewmode \.mw-tool-row-top #mwEditBtn \{[\s\S]{0,140}position: absolute; right: 52px;/.test(css87));
+            ok('CSS v1.42.7：编辑/完成按钮两态都绝对定位钉在 X 左边（right:52px）',
+                /#monthlyModal \.mw-tool-row-top #mwEditBtn \{[\s\S]{0,160}position: absolute; right: 52px;/.test(css87));
             ok('v1.42.6：新增 monthlyUserEditing 标志，区分主动编辑与自动编辑',
                 app87.indexOf('let monthlyUserEditing = false;') > 0 &&
                 /monthlyViewMode = keepEditing \? false : monthlyHasData;/.test(app87) &&
@@ -5139,6 +5140,33 @@ async function run() {
             ok('实测：11月只读→12月自动编辑→回11月恢复只读；填过数则保持编辑',
                 m.jan11_open === true && m.dec12 === false && m.back11 === true &&
                 m.dec12_userEditing === false && m.back11_afterDirty === false, m);
+        }
+
+        console.log('\n--- stage 88：iPhone 393pt 真机尺寸复查结论固化（v1.42.7） ---');
+        {
+            const css88 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            // 实测条件：CDP Emulation 393x852 / dpr 3 / viewport meta 与线上一致，
+            // 只读态与编辑态各量一遍；下面每条断言都对应一个量测出来的坐标关系。
+            ok('CSS v1.42.7：新块整段在 @media (max-width: 640px) 内，桌面和其它页面不受影响',
+                css88.indexOf('/* ---- v1.42.7') > css88.lastIndexOf('@media (max-width: 640px) {', css88.indexOf('/* ---- v1.42.7')) &&
+                /@media \(max-width: 640px\) \{[\s\S]{0,240}#monthlyModal \.mw-tool-row-top \{[\s\S]{0,140}justify-content: flex-start/.test(css88));
+            ok('CSS v1.42.7：编辑按钮两态都绝对定位，不占第一行 flex 流（修掉压住日期右箭头）',
+                /#monthlyModal \.mw-tool-row-top #mwEditBtn \{[\s\S]{0,160}position: absolute; right: 52px;[\s\S]{0,80}z-index: 2/.test(css88) &&
+                css88.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn') < 0);
+            ok('CSS v1.42.7：年月与编辑之间留稳定余量（箭头 28 / 年月 13px / 编辑 padding 10px）',
+                css88.indexOf('#monthlyModal .mw-tool-row-top .ym-arrow { width: 28px; }') > 0 &&
+                css88.indexOf('#monthlyModal .mw-tool-row-top .ym-cur { padding: 0 6px; font-size: 13px; }') > 0 &&
+                css88.indexOf('#monthlyModal .mw-tool-row-top #mwEditBtn { padding: 0 10px; }') > 0);
+            ok('CSS v1.42.7：汇率框只定宽不定 flex-basis（否则 column 容器里会撑成 52px 高）',
+                /#monthlyModal \.mw-tool-row-top \.mw-fxstrip \.mw-fx-in \{[\s\S]{0,80}width: 52px; min-width: 44px;/.test(css88) &&
+                css88.indexOf('.mw-fxstrip .mw-fx-in {\n        width: 52px; min-width: 44px; flex: 0 0 52px;') < 0);
+            ok('CSS v1.42.7：编辑态高频/低频按钮各占一行、低频靠右，且与第一排等高同圆角',
+                /#monthlyModal \.mw-tool-row-btns \.bal-entry-actions,\s*#monthlyModal \.mw-tool-row-btns \.mw-addbtns \{ flex: 0 0 100%; margin: 0; \}/.test(css88) &&
+                css88.indexOf('#monthlyModal .mw-tool-row-btns .mw-addbtns { justify-content: flex-end; }') > 0 &&
+                /#monthlyModal \.mw-tool-row-btns \.bal-entry-actions \.secondary-btn,[\s\S]{0,200}height: 36px; box-sizing: border-box; border-radius: var\(--radius-lg\);/.test(css88));
+            ok('CSS v1.42.7：只读态仍整行收掉编辑按钮，X 仍钉右上角 36px 同高',
+                css88.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }') > 0 &&
+                /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,80}width: 36px; top: calc\(11px/.test(css88));
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

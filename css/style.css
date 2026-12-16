@@ -3349,32 +3349,64 @@ body.cat-dragging {
     #monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; align-self: flex-start; }
 }
 
-/* ---- v1.42.5：只读态手机端两行居中重排 ----
-   用户要求：第一排「本人 / 年月 / 编辑」居中成一排（X 钉右上、同一水平线），
-   第二排「汇率框 + 加币种」居中；增加账户 / 增加列 / 隐藏的 / 沿用上期 / 清空 / 撤销 全部收掉。
-   做法：用 display:contents 拆掉 .bal-entry-head 和 .bal-entry-mode 两层容器，
-   让成员 / 年月 / 编辑 / 汇率条直接成为第一行的 flex 项，再用 order + flex-basis 排成两排。 */
+/* ---- v1.42.7：手机端工具条彻底重排（只读 / 编辑两态共用同一套骨架） ----
+   393pt 真机复查 v1.42.6 的三处问题：
+   1) 只读态 justify-content:center 把「本人 / 年月」推到中间，年月右箭头正好压在
+      绝对定位的「编辑」下面 → 日期右边那个箭头被遮住；
+   2) .mw-fxstrip 撑满一整排后，里面的 .mw-fx-in 被 .form-group input{width:100%}
+      拉成整行宽，几个币种竖着叠三排，「加币种」也被挤到最底下；
+   3) 编辑态根本没做重排，成员 / 年月 / 汇率各占一行，比只读态更乱。
+   做法：两态都拆掉 .bal-entry-head / .bal-entry-mode（display:contents），第一行靠左放
+   「本人 → 年月」，编辑(完成) 与 X 一起绝对定位钉右上角（不占 flex 空间、绝不压箭头）；
+   汇率条独占第二排、靠左、币种横排；只读态收掉整行编辑按钮，编辑态按钮分成两行。 */
 @media (max-width: 640px) {
-    #monthlyModal.mw-viewmode .mw-tool-row-top {
-        flex-wrap: wrap; justify-content: center; gap: 8px 10px;
+    /* 第一行靠左：本人最左、年月紧跟其后 */
+    #monthlyModal .mw-tool-row-top {
+        flex-wrap: wrap; justify-content: flex-start; gap: 8px 10px;
+        padding-right: 38px;
     }
-    #monthlyModal.mw-viewmode .mw-tool-row-top .bal-entry-head,
-    #monthlyModal.mw-viewmode .mw-tool-row-top .bal-entry-mode {
-        display: contents;
+    #monthlyModal .mw-tool-row-top .bal-entry-head,
+    #monthlyModal .mw-tool-row-top .bal-entry-mode { display: contents; }
+    #monthlyModal .mw-tool-row-top .mw-member-group {
+        order: 1; flex: 0 0 auto; margin: 0; min-width: 0;
     }
-    #monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }
-    #monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }
-    /* v1.42.6：编辑按钮钉在 X 左边（原来 order:3 排在年月后，真机上一行放不下就掉到第二排）。
-       X 在 right:8px 宽 36px，编辑放 right:52px，与 X 同排、底边齐平。 */
-    #monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn {
+    #monthlyModal .mw-tool-row-top .be-ym-group {
+        order: 2; flex: 0 0 auto; margin: 0;
+    }
+    #monthlyModal .mw-tool-row-top .mw-chkcount { order: 11; flex: 0 0 100%; font-size: 11px; }
+    /* 393pt 上给「年月右箭头 ↔ 编辑」留出稳定余量：
+       不压缩的话两者只差 3px，iOS 字体渲染稍有偏差就会重新撞上。只在本弹窗手机端生效。 */
+    #monthlyModal .mw-tool-row-top .ym-arrow { width: 28px; }
+    #monthlyModal .mw-tool-row-top .ym-cur { padding: 0 6px; font-size: 13px; }
+    #monthlyModal .mw-tool-row-top #mwEditBtn { padding: 0 10px; }
+    /* 编辑 / 完成 钉在 X 左边：X 宽 36px 在 right:8px，编辑放 right:52px。
+       两态都用绝对定位，不参与第一行的 flex 流，就不会盖住年月右箭头。 */
+    #monthlyModal .mw-tool-row-top #mwEditBtn {
         position: absolute; right: 52px; top: calc(11px + env(safe-area-inset-top, 0px));
+        z-index: 2; white-space: nowrap;
     }
-    /* 汇率条（含加币种）换到第二排、居中 */
-    #monthlyModal.mw-viewmode .mw-tool-row-top .mw-fxstrip {
-        order: 10; flex: 0 0 100%; justify-content: center; margin: 0;
+    /* 第二排：汇率条靠左，币种横着排（输入框定宽，别被 .form-group input{width:100%} 拉满） */
+    #monthlyModal .mw-tool-row-top .bal-entry-head .mw-fxstrip {
+        order: 10; flex: 0 0 100%; justify-content: flex-start;
+        align-items: flex-start; margin: 0;
     }
+    /* 只压宽度、不用 flex-basis：.mw-fx-item 是 column 容器，flex-basis 会改的是「高度」。
+       真实 renderMonthlyFx 还会给输入框写内联 style.width（按内容 52~80px），两者兼容。 */
+    #monthlyModal .mw-tool-row-top .mw-fxstrip .mw-fx-in {
+        width: 52px; min-width: 44px;
+    }
+    #monthlyModal .mw-tool-row-top .mw-fxstrip .btn-mini { margin-top: 18px; align-self: flex-start; }
     /* 只读态不出现任何编辑操作按钮 —— 整行收掉 */
     #monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }
+    /* 编辑态：高频一组、低频一组各占一行（低频仍靠右），高度/圆角跟第一排一致 */
+    #monthlyModal .mw-tool-row-btns { gap: 8px; }
+    #monthlyModal .mw-tool-row-btns .bal-entry-actions,
+    #monthlyModal .mw-tool-row-btns .mw-addbtns { flex: 0 0 100%; margin: 0; }
+    #monthlyModal .mw-tool-row-btns .mw-addbtns { justify-content: flex-end; }
+    #monthlyModal .mw-tool-row-btns .bal-entry-actions .secondary-btn,
+    #monthlyModal .mw-tool-row-btns .mw-addbtns .btn-mini {
+        height: 36px; box-sizing: border-box; border-radius: var(--radius-lg);
+    }
 
     /* 第一排所有控件统一高度 36px、统一大圆角（截图里那种），只在月度盘点弹窗内生效 */
     #monthlyModal .mw-tool-row-top .mw-member-group .text-input,
