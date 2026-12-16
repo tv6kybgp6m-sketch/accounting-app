@@ -5075,6 +5075,24 @@ async function run() {
                 dom85.hasAdd && dom85.hasHidden && dom85.closeCallsConfirm, dom85);
         }
 
+        console.log('\n--- stage 86：只读态手机端两行居中 / 按钮等高圆角 ---');
+        {
+            const css86 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('CSS v1.42.5：只读态手机拆两层容器，成员/年月/编辑/汇率条直接排布',
+                css86.indexOf('/* ---- v1.42.5') > 0 &&
+                /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.bal-entry-head,\s*[\s\S]{0,160}display: contents;/.test(css86));
+            ok('CSS v1.42.5：第一行本人/年月/编辑 order 1/2/3，汇率条 order 10 换行居中',
+                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }') > 0 &&
+                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }') > 0 &&
+                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn { order: 3; }') > 0 &&
+                /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.mw-fxstrip \{[\s\S]{0,120}order: 10; flex: 0 0 100%; justify-content: center;/.test(css86));
+            ok('CSS v1.42.5：只读态整行隐藏「增加账户/增加列/沿用上期/清空/撤销」',
+                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }') > 0);
+            ok('CSS v1.42.5：第一排控件统一高度 36px、统一大圆角 radius-lg',
+                /#monthlyModal \.mw-tool-row-top \.mw-member-group \.text-input,[\s\S]{0,600}height: 36px; box-sizing: border-box; border-radius: var\(--radius-lg\);/.test(css86) &&
+                /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,80}width: 36px; top: calc\(11px/.test(css86));
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

@@ -3349,6 +3349,48 @@ body.cat-dragging {
     #monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; align-self: flex-start; }
 }
 
+/* ---- v1.42.5：只读态手机端两行居中重排 ----
+   用户要求：第一排「本人 / 年月 / 编辑」居中成一排（X 钉右上、同一水平线），
+   第二排「汇率框 + 加币种」居中；增加账户 / 增加列 / 隐藏的 / 沿用上期 / 清空 / 撤销 全部收掉。
+   做法：用 display:contents 拆掉 .bal-entry-head 和 .bal-entry-mode 两层容器，
+   让成员 / 年月 / 编辑 / 汇率条直接成为第一行的 flex 项，再用 order + flex-basis 排成两排。 */
+@media (max-width: 640px) {
+    #monthlyModal.mw-viewmode .mw-tool-row-top {
+        flex-wrap: wrap; justify-content: center; gap: 8px 10px;
+    }
+    #monthlyModal.mw-viewmode .mw-tool-row-top .bal-entry-head,
+    #monthlyModal.mw-viewmode .mw-tool-row-top .bal-entry-mode {
+        display: contents;
+    }
+    #monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }
+    #monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }
+    #monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn { order: 3; }
+    /* 汇率条（含加币种）换到第二排、居中 */
+    #monthlyModal.mw-viewmode .mw-tool-row-top .mw-fxstrip {
+        order: 10; flex: 0 0 100%; justify-content: center; margin: 0;
+    }
+    /* 只读态不出现任何编辑操作按钮 —— 整行收掉 */
+    #monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }
+
+    /* 第一排所有控件统一高度 36px、统一大圆角（截图里那种），只在月度盘点弹窗内生效 */
+    #monthlyModal .mw-tool-row-top .mw-member-group .text-input,
+    #monthlyModal .mw-tool-row-top .ym-nav,
+    #monthlyModal .mw-tool-row-top .ym-arrow,
+    #monthlyModal .mw-tool-row-top .ym-cur,
+    #monthlyModal .mw-tool-row-top #mwEditBtn,
+    #monthlyModal .mw-tool-row-top .modal-close,
+    #monthlyModal .mw-tool-row-top .mw-fx-in,
+    #monthlyModal .mw-tool-row-top #mwAddCurBtn {
+        height: 36px; box-sizing: border-box; border-radius: var(--radius-lg);
+    }
+    #monthlyModal .mw-tool-row-top .ym-arrow,
+    #monthlyModal .mw-tool-row-top .ym-cur { height: 36px; line-height: 34px; }
+    /* X 稍往下 3px，跟第一排其它按钮底边齐平 */
+    #monthlyModal .mw-tool-row-top .modal-close {
+        width: 36px; top: calc(11px + env(safe-area-inset-top, 0px));
+    }
+}
+
 .monthly-selfcheck.msc-footer { margin-top: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-card); border: 0.5px solid var(--divider, var(--border)); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 .monthly-selfcheck.msc-footer.msc-empty { display: none; }
 .monthly-selfcheck.msc-footer .msc-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; flex-wrap: wrap; }
