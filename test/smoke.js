@@ -5081,16 +5081,64 @@ async function run() {
             ok('CSS v1.42.5：只读态手机拆两层容器，成员/年月/编辑/汇率条直接排布',
                 css86.indexOf('/* ---- v1.42.5') > 0 &&
                 /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.bal-entry-head,\s*[\s\S]{0,160}display: contents;/.test(css86));
-            ok('CSS v1.42.5：第一行本人/年月/编辑 order 1/2/3，汇率条 order 10 换行居中',
+            ok('CSS v1.42.5：第一行本人/年月 order 1/2，编辑钉 X 左，汇率条 order 10 换行居中',
                 css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }') > 0 &&
                 css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }') > 0 &&
-                css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn { order: 3; }') > 0 &&
                 /#monthlyModal\.mw-viewmode \.mw-tool-row-top \.mw-fxstrip \{[\s\S]{0,120}order: 10; flex: 0 0 100%; justify-content: center;/.test(css86));
             ok('CSS v1.42.5：只读态整行隐藏「增加账户/增加列/沿用上期/清空/撤销」',
                 css86.indexOf('#monthlyModal.mw-viewmode .mw-tool-row-btns { display: none; }') > 0);
             ok('CSS v1.42.5：第一排控件统一高度 36px、统一大圆角 radius-lg',
                 /#monthlyModal \.mw-tool-row-top \.mw-member-group \.text-input,[\s\S]{0,600}height: 36px; box-sizing: border-box; border-radius: var\(--radius-lg\);/.test(css86) &&
                 /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,80}width: 36px; top: calc\(11px/.test(css86));
+        }
+
+        console.log('\n--- stage 87：编辑按钮移到 X 左边 / 月份切换只读态不串 ---');
+        {
+            const css87 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            const app87 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            ok('CSS v1.42.6：只读态编辑按钮绝对定位钉在 X 左边（right:52px）',
+                /#monthlyModal\.mw-viewmode \.mw-tool-row-top #mwEditBtn \{[\s\S]{0,140}position: absolute; right: 52px;/.test(css87));
+            ok('v1.42.6：新增 monthlyUserEditing 标志，区分主动编辑与自动编辑',
+                app87.indexOf('let monthlyUserEditing = false;') > 0 &&
+                /monthlyViewMode = keepEditing \? false : monthlyHasData;/.test(app87) &&
+                /keepEditing = !monthlyViewMode && \(monthlyUserEditing \|\| monthlyDirty\)/.test(app87));
+            ok('v1.42.6：只有用户亲手点「编辑」才记为主动编辑',
+                /function toggleMonthlyViewMode\(\) \{[\s\S]{0,200}monthlyUserEditing = !monthlyViewMode;/.test(app87));
+            ok('v1.42.6：重开弹窗重置主动编辑标志',
+                /monthlyCheckMode = false;[^\n]*\n\s*monthlyUserEditing = false;/.test(app87));
+
+            // 实测：模拟 11月只读 → 12月(auto editing) → 11月，验证回到只读
+            const mode87 = ev(`(function(){
+                var log = {};
+                var base = monthHasSavedData;
+                monthHasSavedData = function(){ return currentHasData; };
+                var currentHasData = true;
+                // 打开 11 月（有数据）：只读，无 dirty、没主动编辑
+                monthlyUserEditing = false; monthlyDirty = false;
+                refreshMonthlyViewMode(false);
+                log.jan11_open = monthlyViewMode;
+                // 切到 12 月（无数据）：keepEditing = !只读 && (主动||dirty) = false → 编辑
+                currentHasData = false;
+                refreshMonthlyViewMode(!monthlyViewMode && (monthlyUserEditing || monthlyDirty));
+                log.dec12 = monthlyViewMode;
+                log.dec12_userEditing = monthlyUserEditing;
+                // 切回 11 月（有数据）：没填过也没主动点 → keepEditing=false → 只读
+                currentHasData = true;
+                refreshMonthlyViewMode(!monthlyViewMode && (monthlyUserEditing || monthlyDirty));
+                log.back11 = monthlyViewMode;
+                // 场景2：连着记 —— 填了数(dirty)切走再切回，应保持编辑
+                monthlyUserEditing = false; monthlyViewMode = false; monthlyDirty = true;
+                currentHasData = true;
+                refreshMonthlyViewMode(!monthlyViewMode && (monthlyUserEditing || monthlyDirty));
+                log.back11_afterDirty = monthlyViewMode;
+                monthlyDirty = false;
+                monthHasSavedData = base;
+                return JSON.stringify(log);
+            })()`);
+            const m = mode87 ? JSON.parse(mode87) : {};
+            ok('实测：11月只读→12月自动编辑→回11月恢复只读；填过数则保持编辑',
+                m.jan11_open === true && m.dec12 === false && m.back11 === true &&
+                m.dec12_userEditing === false && m.back11_afterDirty === false, m);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

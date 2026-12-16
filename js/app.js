@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.5';
+const APP_VERSION = '1.42.6';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -11841,6 +11841,9 @@ let monthlyChecked = {};                     // { 格子 key: 1 }
 let monthlyUndo = null;                      // { month, member, snap }：撤销「上次修改」用
 let monthlyViewMode = false;                 // v1.39.38：有数据的月份默认「查看模式」（只读防误触），点「编辑」才进编辑
 let monthlyHasData = false;                  // 当前月份（含成员）是否已有保存数据 —— 决定要不要显示「编辑 / 完成」切换
+// v1.42.6：区分「用户主动点编辑」和「因为新月份没数据而自动进的编辑态」。
+// 只有主动点的才跨月份沿用；自动的切回有数据月份要恢复只读，否则 11月→12月→11月 会莫名留在乱糟糟的编辑态。
+let monthlyUserEditing = false;
 
 function mwChkRead() {
     try { return JSON.parse(localStorage.getItem(MW_CHK_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -12210,6 +12213,7 @@ function openMonthlyModal(month, focus) {
     monthlyFlowOpen.clear();
     monthlyDirty = false;
     monthlyCheckMode = false;   // v1.39.33：重开弹窗不继承上次的勾，要勾得再点一次「沿用上期」
+    monthlyUserEditing = false; // v1.42.6：重开弹窗不继承「主动编辑」态，按各月份自身数据重新判定只读/编辑
     paintModalMonth('monthly', month || monthlyDefaultMonth());
     const ms = document.getElementById('monthlyMemberSelect');
     if (ms) ms.value = state.balanceOwner !== 'all' ? state.balanceOwner : (state.balanceMembers[0] || '本人');
@@ -12251,12 +12255,13 @@ function monthHasSavedData(month, member) {
     return state.balances.some(b => b.month === month && b.member === member)
         || state.returns.some(r => r.month === month && r.member === member);
 }
-function refreshMonthlyViewMode(preferEdit) {
+function refreshMonthlyViewMode(keepEditing) {
     monthlyHasData = monthHasSavedData(getModalMonth('monthly'), monthlyMember());
-    // v1.41.13：切成员 / 切月份是「连着记」的动作。切走时软件会自动把刚填的数存进库，
-    // 切回来若按「有数据 = 查看」判定，就变成只读、还得再点一次「编辑」，记录节奏被打断。
-    // 切换前在编辑的，切换后继续让填；只有刚打开弹窗（没传参数）才按老规矩判定。
-    monthlyViewMode = preferEdit ? false : monthlyHasData;
+    // v1.41.13：切成员 / 切月份是「连着记」的动作，切换前在编辑、切换后继续让填。
+    // v1.42.6：keepEditing 由调用方算好 —— 只有「切换前在编辑 且（用户主动点过编辑 或 切换前填了数）」才沿用，
+    // 单纯因为新月份没数据自动进的编辑态（没填数）不沿用。否则 11月(只读)→12月(空→编辑)→11月 会
+    // 莫名留在编辑态，露出「完成/沿用上期/清空/增加账户」一排，跟干净的只读页不符。
+    monthlyViewMode = keepEditing ? false : monthlyHasData;
 }
 function applyMonthlyViewMode(list) {
     const modal = document.getElementById('monthlyModal');
@@ -12283,6 +12288,9 @@ function updateMonthlyEditBtn() {
 }
 function toggleMonthlyViewMode() {
     monthlyViewMode = !monthlyViewMode;
+    // v1.42.6：只有用户亲手点这个按钮才算「主动编辑」，切月份/成员才沿用；
+    // 切回查看模式要清掉，否则下次切到空月份还以为是用户要编辑。
+    monthlyUserEditing = !monthlyViewMode;
     renderMonthlyEntry();
     showToast(monthlyViewMode ? '已切到查看模式（只读，防误触）' : '已进入编辑模式', 'info');
 }
@@ -14063,7 +14071,9 @@ function initBalanceListeners() {
         // 否则 3 月的数会被 4 月读出来，没法连着一个月一个月记下去。
         const oldMonth = monthlyRenderedMonth;
         const newMonth = getModalMonth('monthly');
-        const wasEditing = !monthlyViewMode;
+        // v1.42.6：沿用编辑态的条件 = 切换前在编辑 且（用户主动点过编辑 或 切换前填了数）。
+        // 注意 wasDirty 要在下面 resetMonthlyDraft 清掉之前取。
+        const keepEditing = !monthlyViewMode && (monthlyUserEditing || monthlyDirty);
         if (oldMonth && oldMonth !== newMonth && monthlyDirty) {
             captureMonthlyInputs();
             if (!saveMonthlyFor(monthlyMember(), { quiet: true, month: oldMonth })) {
@@ -14074,7 +14084,7 @@ function initBalanceListeners() {
             resetMonthlyDraft(monthlyMember());
             monthlyDirty = false;
         }
-        refreshMonthlyViewMode(wasEditing);
+        refreshMonthlyViewMode(keepEditing);
         renderMonthlyEntry();
     });
     const monthlyMemberSel = document.getElementById('monthlyMemberSelect');
@@ -14085,6 +14095,8 @@ function initBalanceListeners() {
         // monthlyDirty 清掉，否则下面重画时又会收一次；那时草稿指针已拨到新成员，
         // 旧成员的数就被写进新成员的草稿里，共享账户（支付宝）上直接串成别人的账。
         // v1.41.13：切换属于连着记的动作，切换前在编辑，切换后也要继续能填。
+        // v1.42.6：成员切换保持原语义（无条件沿用 wasEditing）——用户报的 bug 是「切月份」
+        // 时因空月份自动进编辑态、切回有数据月份没恢复只读，跟成员切换无关。
         const wasEditing = !monthlyViewMode;
         const oldMember = monthlyDraftMember;
         if (oldMember && oldMember !== monthlyMemberSel.value && monthlyDirty) {

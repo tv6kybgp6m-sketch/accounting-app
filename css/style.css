@@ -3364,7 +3364,11 @@ body.cat-dragging {
     }
     #monthlyModal.mw-viewmode .mw-tool-row-top .mw-member-group { order: 1; margin-bottom: 0; }
     #monthlyModal.mw-viewmode .mw-tool-row-top .be-ym-group { order: 2; margin-bottom: 0; }
-    #monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn { order: 3; }
+    /* v1.42.6：编辑按钮钉在 X 左边（原来 order:3 排在年月后，真机上一行放不下就掉到第二排）。
+       X 在 right:8px 宽 36px，编辑放 right:52px，与 X 同排、底边齐平。 */
+    #monthlyModal.mw-viewmode .mw-tool-row-top #mwEditBtn {
+        position: absolute; right: 52px; top: calc(11px + env(safe-area-inset-top, 0px));
+    }
     /* 汇率条（含加币种）换到第二排、居中 */
     #monthlyModal.mw-viewmode .mw-tool-row-top .mw-fxstrip {
         order: 10; flex: 0 0 100%; justify-content: center; margin: 0;
