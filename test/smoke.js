@@ -4974,6 +4974,74 @@ async function run() {
                 bh.indexOf('上次留档失败：目录不可写') >= 0, bh);
         }
 
+        console.log('\n--- stage 84：账户名转义 / 月度盘点工具条重排 ---');
+        {
+            const app84 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const css84 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            const html84 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+
+            // ===== 四笔钱：未归类账户名不能裸拼进 innerHTML =====
+            const fu84 = app84.slice(app84.indexOf('function renderFundUnassigned()'), app84.indexOf('function renderFundAsOf()'));
+            ok('v1.42.3：未归类账户名统一走 _esc，不再裸拼 a.name',
+                fu84.indexOf("un.map(a => _esc(a.name)).join('、')") > 0 &&
+                fu84.indexOf('un.map(a => a.name)') < 0 &&
+                fu84.indexOf('v1.42.3') > 0);
+
+            // 实测：账户名带尖括号时只当文字显示，不生成真元素
+            const xss84 = await ev(`(function(){
+                var old = state.accounts;
+                state.accounts = [{id:'x84', kind:'asset', bucket:'', name:'<img src=x onerror=alert(1)>'}];
+                try {
+                    renderFundUnassigned();
+                    var el = document.getElementById('fundUnassignedRow');
+                    var textEl = el.querySelector('.fu-text');
+                    return {
+                        imgs: el.querySelectorAll('img').length,
+                        text: textEl ? textEl.textContent : '',
+                        hasGoBtn: !!el.querySelector('button.secondary-btn')
+                    };
+                } finally {
+                    state.accounts = old;
+                }
+            })()`);
+            ok('实测：恶意账户名只显示成文字，不生成 img，去归类按钮仍在',
+                xss84 && xss84.imgs === 0 && xss84.hasGoBtn &&
+                typeof xss84.text === 'string' && xss84.text.indexOf('<img') >= 0, xss84);
+
+            // ===== 月度盘点：X 钉右上角 / Mac 低频按钮靠右 / 手机只读标签隐藏 =====
+            ok('CSS v1.42.3：X 按钮绝对定位钉在第一行右上角',
+                css84.indexOf('#monthlyModal .mw-tool-row-top { position: relative; padding-right: 38px; }') > 0 &&
+                /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,160}position: absolute; right: 0; top: 50%/.test(css84));
+            ok('CSS v1.42.3：Mac 高频按钮靠左、低频的「增加账户 / 增加列」靠右',
+                /@media \(min-width: 641px\) \{[\s\S]{0,240}#monthlyModal \.mw-tool-row-btns \.bal-entry-actions \{ order: 1; margin-right: auto; \}/.test(css84) &&
+                /@media \(min-width: 641px\) \{[\s\S]{0,320}#monthlyModal \.mw-tool-row-btns \.mw-addbtns \{ order: 2; \}/.test(css84) &&
+                css84.indexOf('#monthlyModal .mw-tool-row-btns .bal-entry-actions { order: 1; margin-right: auto; }') > 0 &&
+                css84.indexOf('#monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }') > 0);
+            ok('CSS v1.42.3：手机只读模式隐藏「(只读查看)」标签，编辑按钮仍靠右',
+                /@media \(max-width: 640px\) \{[\s\S]{0,300}#monthlyModal \.mw-tool-row-top \.mw-viewtag \{ display: none !important; \}/.test(css84) &&
+                css84.indexOf('#monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; }') > 0);
+            ok('v1.42.3：按用户要求，「清空 / 撤销这次填写」文案和行为保持原样',
+                html84.indexOf('onclick="clearMonthlyInputs()"><i class="fa-solid fa-eraser"></i> 清空</button>') > 0 &&
+                html84.indexOf('id="mwUndoBtn" onclick="undoLastMonthlySave()"') > 0 &&
+                html84.indexOf('撤销这次填写</button>') > 0);
+
+            const dom84 = ev(`(function(){
+                var hd = document.querySelector('#monthlyModal .modal-header.mw-toolbar');
+                var top = hd ? hd.querySelector('.mw-tool-row-top') : null;
+                var row = hd ? hd.querySelector('.mw-tool-row-btns') : null;
+                return {
+                    closeInTop: !!(top && top.querySelector('.modal-close')),
+                    viewTagInTop: !!(top && top.querySelector('.mw-viewtag')),
+                    highInRow: !!(row && row.querySelector('.bal-entry-actions')),
+                    lowInRow: !!(row && row.querySelector('.mw-addbtns')),
+                    twoRows: hd ? hd.querySelectorAll('.mw-tool-row').length : 0
+                };
+            })()`);
+            ok('实测：重排后 X / 只读标签在第一行，高低频按钮同在第二行，两行结构不变',
+                dom84 && dom84.closeInTop && dom84.viewTagInTop && dom84.highInRow &&
+                dom84.lowInRow && dom84.twoRows === 2, dom84);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

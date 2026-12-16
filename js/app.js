@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.2';
+const APP_VERSION = '1.42.3';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -14467,7 +14467,8 @@ function renderFundUnassigned() {
     const un = state.accounts.filter(a => a.kind === 'asset' && !a.bucket);
     if (!un.length) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.innerHTML = `<span class="fu-text"><i class="fa-solid fa-circle-exclamation"></i> 有 ${un.length} 个资产账户未归类：${un.map(a => a.name).join('、')}</span>
+    // v1.42.3：账户名可能来自导入 / 同步，必须当文字转义，不能让尖括号变成可执行标签
+    el.innerHTML = `<span class="fu-text"><i class="fa-solid fa-circle-exclamation"></i> 有 ${un.length} 个资产账户未归类：${un.map(a => _esc(a.name)).join('、')}</span>
         <button class="secondary-btn" onclick="openFundAccounts()">去归类</button>`;
 }
 

@@ -3327,6 +3327,25 @@ body.cat-dragging {
 /* 标题栏的淡蓝渐变本来衬「月度盘点」四个字，标题删了就收敛成很淡的一层，别让两行工具条整块发蓝 */
 #monthlyModal .modal-header.mw-toolbar { background: linear-gradient(180deg, rgba(10, 122, 255, .04), rgba(10, 122, 255, 0)); }
 
+/* ---- v1.42.3：工具条重排 ---- */
+/* X 从第一行的流里拿出来，绝对定位钉在工具条右上角。
+   原来它排在「已核对 /（只读查看）/ 编辑」后面，只读时那几个一多就把它挤到最边甚至挤出可视区。 */
+#monthlyModal .mw-tool-row-top { position: relative; padding-right: 38px; }
+#monthlyModal .mw-tool-row-top .modal-close {
+    position: absolute; right: 0; top: 50%; transform: translateY(-50%); margin: 0;
+}
+/* Mac 宽屏：高频的「沿用上期 / 清空 / 撤销」留在左边，低频的「增加账户 / 增加列 / 隐藏的」挪到最右。
+   HTML 里低频组在前，所以用 order 交换视觉顺序；margin-right:auto 把两组之间的空档顶开。 */
+@media (min-width: 641px) {
+    #monthlyModal .mw-tool-row-btns .bal-entry-actions { order: 1; margin-right: auto; }
+    #monthlyModal .mw-tool-row-btns .mw-addbtns { order: 2; }
+}
+/* 手机窄屏：只读标签只是解释文字，夹在年月和「编辑」之间最挤，收掉它；编辑按钮仍靠右 */
+@media (max-width: 640px) {
+    #monthlyModal .mw-tool-row-top .mw-viewtag { display: none !important; }
+    #monthlyModal .mw-tool-row-top .bal-entry-mode { margin-left: auto; }
+}
+
 .monthly-selfcheck.msc-footer { margin-top: 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-card); border: 0.5px solid var(--divider, var(--border)); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 .monthly-selfcheck.msc-footer.msc-empty { display: none; }
 .monthly-selfcheck.msc-footer .msc-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; flex-wrap: wrap; }
