@@ -6969,8 +6969,9 @@ body.native-shell .mac-topbar {
     display: flex; align-items: center; height: 38px; padding: 0 28px;
     position: sticky; top: 0; z-index: 30; flex: 0 0 auto;
     background: var(--bg-content);
-    font-size: 16px; font-weight: 600; color: var(--text-primary);
-    letter-spacing: 0.2px;
+    /* v1.42.10：按用户要求，字号回到改之前 .view-header h1 那一档（26px/700/-0.5px） */
+    font-size: 26px; font-weight: 700; color: var(--text-primary);
+    letter-spacing: -0.5px;
 }
 /* v1.42.9：报表分析/资产负债/投资收益三页共用一套吸顶头（v1.41.86），
    原本 top:0 + z-index:20 + margin-top:-24px + 实色背景。省事档把 .view 的
