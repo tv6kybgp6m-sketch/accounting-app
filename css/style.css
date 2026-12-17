@@ -6967,10 +6967,20 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 .mac-topbar { display: none; }
 body.native-shell .mac-topbar {
     display: flex; align-items: center; height: 38px; padding: 0 28px;
-    position: sticky; top: 0; z-index: 20; flex: 0 0 auto;
+    position: sticky; top: 0; z-index: 30; flex: 0 0 auto;
     background: var(--bg-content);
-    font-size: 13px; font-weight: 600; color: var(--text-secondary);
+    font-size: 16px; font-weight: 600; color: var(--text-primary);
     letter-spacing: 0.2px;
+}
+/* v1.42.9：报表分析/资产负债/投资收益三页共用一套吸顶头（v1.41.86），
+   原本 top:0 + z-index:20 + margin-top:-24px + 实色背景。省事档把 .view 的
+   padding-top 从 24px 收到 8px 后，这个负 margin 不再配平，吸顶头往上侵到 y=22，
+   和 38px 顶栏重叠 16px；同 z-index 又比顶栏靠后绘制，正好把页面名遮掉一半。
+   现在让它吸在顶栏下方，负 margin 跟 8px 配平，顶栏层级也抬到 30 压住它。 */
+body.native-shell #view-returns .ret-sticky-head,
+body.native-shell #view-reports .rp-sticky-head,
+body.native-shell #view-balance .bal-sticky-head {
+    top: 38px; margin-top: -8px;
 }
 body.native-shell .nav-menu { padding-top: 48px; }
 body.native-shell .sidebar { border-right: none; }

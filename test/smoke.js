@@ -5181,9 +5181,11 @@ async function run() {
                 /window\.titleVisibility = \.hidden/.test(swift89));
             ok('HTML v1.42.8：右侧内容区新增顶栏元素（默认「交易记录」）',
                 html89.indexOf('<div class="mac-topbar" id="macTopBar" aria-hidden="true">交易记录</div>') > 0);
-            ok('CSS v1.42.8：顶栏只在 Mac 原生壳显示，38px 高、吸顶、与红绿灯同排',
+            ok('CSS v1.42.8/9：顶栏只在 Mac 原生壳显示，38px 高、吸顶、层级压住吸顶头、字号放大',
                 css89.indexOf('.mac-topbar { display: none; }') > 0 &&
-                /body\.native-shell \.mac-topbar \{[\s\S]{0,220}height: 38px;[\s\S]{0,120}position: sticky; top: 0; z-index: 20;/.test(css89));
+                /body\.native-shell \.mac-topbar \{[\s\S]{0,240}height: 38px;[\s\S]{0,120}position: sticky; top: 0; z-index: 30;[\s\S]{0,120}font-size: 16px;/.test(css89));
+            ok('CSS v1.42.9：三页吸顶头改吸在顶栏下方（top:38px），负 margin 与 8px padding 配平',
+                /body\.native-shell #view-returns \.ret-sticky-head,[\s\S]{0,220}top: 38px; margin-top: -8px;/.test(css89));
             ok('CSS v1.42.8：侧栏顶部让出红绿灯、去掉左右竖线、收掉各页 26px 大标题',
                 css89.indexOf('body.native-shell .nav-menu { padding-top: 48px; }') > 0 &&
                 css89.indexOf('body.native-shell .sidebar { border-right: none; }') > 0 &&
