@@ -114,6 +114,8 @@
 
             <!-- Main Content -->
             <main class="main-content">
+                <!-- v1.42.8：只在 Mac 原生壳显示的顶栏，页面名跟系统红绿灯同一排 -->
+                <div class="mac-topbar" id="macTopBar" aria-hidden="true">交易记录</div>
                 <div id="bootLoading"><div class="spinner"></div><div class="boot-text">加载中…</div></div>
                 <div class="storage-warning hidden" id="storageWarning"></div>
                 <!-- Transactions View -->
@@ -1554,7 +1556,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.7').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.8').catch(() => {});
             });
         }
     </script>

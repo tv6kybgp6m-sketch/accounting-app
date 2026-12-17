@@ -159,10 +159,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         webView = WKWebView(frame: rect, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.customUserAgent = "BookkeepingMacApp/1.42.7"
+        webView.customUserAgent = "BookkeepingMacApp/1.42.8"
 
         window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "记账本 Bookkeeping"
+        // v1.42.8：左右两块铺满整个窗口（全高侧栏 + 透明标题栏）。
+        // 网页内容顶到窗口最上，系统红绿灯浮在左上角；标题文字藏掉，
+        // 改由网页顶栏显示当前页面名，跟红绿灯同一排 —— 不再多占一条系统标题栏。
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.contentView = webView
         // v1.39.90：窗口可以拉大拉小 —— 网页那边把 1200×780 的上限放开了，
         // 这里只要保证内容跟着窗口走（contentView 本来就会跟着，再显式写一次更保险）。

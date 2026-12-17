@@ -6955,3 +6955,25 @@ html.mac-app #view-returns .view-header .report-controls .ym-review-btn {
 }
 .rn-collapse i { margin-left: 4px; }
 .ret-notices.open .rn-collapse { display: block; }
+
+/* ===== v1.42.8：Mac 原生壳改成左右两块（全高侧栏 + 透明标题栏） =====
+   Swift 侧给窗口加 .fullSizeContentView + titlebarAppearsTransparent + titleVisibility=.hidden，
+   网页内容顶到窗口最上，系统红绿灯浮在左上角。这里做四件事：
+   ① 右侧顶栏显示当前页面名，跟红绿灯同排（原来系统标题栏只放固定文字"记账本 Bookkeeping"）；
+   ② 侧栏顶部让出红绿灯那一排，别让「交易记录」菜单项被压住；
+   ③ 左右本来就靠底色区分（--bg-sidebar-mac vs --bg-content），去掉那条竖线；
+   ④ 各页 26px 大标题收掉（名字已在顶栏），右侧操作按钮仍留在内容区顶部靠右。
+   ⚠️ 每条都带 body.native-shell —— 手机 PWA / 浏览器版一条都不命中。 */
+.mac-topbar { display: none; }
+body.native-shell .mac-topbar {
+    display: flex; align-items: center; height: 38px; padding: 0 28px;
+    position: sticky; top: 0; z-index: 20; flex: 0 0 auto;
+    background: var(--bg-content);
+    font-size: 13px; font-weight: 600; color: var(--text-secondary);
+    letter-spacing: 0.2px;
+}
+body.native-shell .nav-menu { padding-top: 48px; }
+body.native-shell .sidebar { border-right: none; }
+body.native-shell .view-header h1 { display: none; }
+body.native-shell .view-header { justify-content: flex-end; margin-bottom: 8px; }
+body.native-shell .view { padding-top: 8px; }

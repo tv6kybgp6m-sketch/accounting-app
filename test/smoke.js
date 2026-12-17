@@ -5169,6 +5169,46 @@ async function run() {
                 /#monthlyModal \.mw-tool-row-top \.modal-close \{[\s\S]{0,80}width: 36px; top: calc\(11px/.test(css88));
         }
 
+        console.log('\n--- stage 89：Mac 原生壳左右两块（v1.42.8） ---');
+        {
+            const css89 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            const swift89 = fs.readFileSync(path.join(REPO, 'native', 'Bookkeeping.swift'), 'utf8');
+            const html89 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const app89 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            ok('Swift v1.42.8：窗口全高内容 + 透明标题栏 + 藏掉固定标题文字',
+                /window\.styleMask\.insert\(\.fullSizeContentView\)/.test(swift89) &&
+                /window\.titlebarAppearsTransparent = true/.test(swift89) &&
+                /window\.titleVisibility = \.hidden/.test(swift89));
+            ok('HTML v1.42.8：右侧内容区新增顶栏元素（默认「交易记录」）',
+                html89.indexOf('<div class="mac-topbar" id="macTopBar" aria-hidden="true">交易记录</div>') > 0);
+            ok('CSS v1.42.8：顶栏只在 Mac 原生壳显示，38px 高、吸顶、与红绿灯同排',
+                css89.indexOf('.mac-topbar { display: none; }') > 0 &&
+                /body\.native-shell \.mac-topbar \{[\s\S]{0,220}height: 38px;[\s\S]{0,120}position: sticky; top: 0; z-index: 20;/.test(css89));
+            ok('CSS v1.42.8：侧栏顶部让出红绿灯、去掉左右竖线、收掉各页 26px 大标题',
+                css89.indexOf('body.native-shell .nav-menu { padding-top: 48px; }') > 0 &&
+                css89.indexOf('body.native-shell .sidebar { border-right: none; }') > 0 &&
+                css89.indexOf('body.native-shell .view-header h1 { display: none; }') > 0 &&
+                css89.indexOf('body.native-shell .view-header { justify-content: flex-end; margin-bottom: 8px; }') > 0);
+            ok('JS v1.42.8：切页时顶栏名字取各页现成 h1，不另维护清单',
+                /function switchView\(viewName\) \{[\s\S]{0,2600}topBar\.textContent = pageTitle\.textContent\.trim\(\);/.test(app89));
+            const dom89 = ev(`(function(){
+                var bar = document.getElementById('macTopBar');
+                var main = document.querySelector('.main-content');
+                var views = document.querySelectorAll('.view');
+                var ah = document.querySelector('.view.active .view-header h1');
+                return { hasBar: !!bar, text: bar ? bar.textContent : '',
+                    activeH1: ah ? ah.textContent.trim() : '',
+                    inMain: !!(bar && main && main.contains(bar)),
+                    firstChild: !!(main && main.firstElementChild === bar),
+                    views: views.length,
+                    h1s: document.querySelectorAll('.view-header h1').length };
+            })()`);
+            ok('实测：顶栏是右侧内容区第一个元素且跟着当前页走，8 个页面的 h1 名字都在',
+                dom89 && dom89.hasBar && dom89.text.length > 0 &&
+                dom89.text === dom89.activeH1 && dom89.inMain &&
+                dom89.firstChild && dom89.views >= 8 && dom89.h1s >= 8, dom89);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

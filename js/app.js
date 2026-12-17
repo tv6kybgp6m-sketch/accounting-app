@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.7';
+const APP_VERSION = '1.42.8';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -4640,6 +4640,11 @@ function switchView(viewName) {
     });
     const target = document.getElementById(`view-${viewName}`);
     target.classList.add('active');
+    // v1.42.8：Mac 原生壳顶栏显示当前页面名，跟系统红绿灯同一排。
+    // 名字直接取各页现成的 <h1>，不用另维护一份清单；手机上顶栏本身是隐藏的。
+    const topBar = document.getElementById('macTopBar');
+    const pageTitle = target ? target.querySelector('h1') : null;
+    if (topBar && pageTitle) topBar.textContent = pageTitle.textContent.trim();
     // Render the view
     renderView(viewName);
     // 切页后回到顶部（横滑前页面可能已滚到中段，不回顶就沿用旧高度）。
