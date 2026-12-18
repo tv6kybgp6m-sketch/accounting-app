@@ -441,8 +441,9 @@
                         <!-- 来源格：含负债=市场赚的/其他；扣负债=结余/市场赚的/待核对+固定资产 -->
                         <div class="fc-parts" id="fcParts"></div>
                         </div>
-                        <!-- 一张三条线：家底涨的 / 自己弄来的 / 市场赚的 -->
+                        <!-- 一张图：资产怎么来的（堆叠面积 + 悬停占比），底部常驻最新一月构成占比 -->
                         <div class="fc-chart-wrap">
+                            <div class="fc-pct-sum hidden" id="fcPctSum"></div>
                             <div class="chart-container">
                                 <canvas id="fcChart"></canvas>
                             </div>
@@ -1556,7 +1557,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.10').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.11').catch(() => {});
             });
         }
     </script>

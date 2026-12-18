@@ -4908,6 +4908,15 @@ table.bill-stats {
 .fc-part.down .fp-v { color: var(--income-text); }
 .fc-part .fp-s { font-size: 10px; color: var(--text-muted); }
 .fc-chart-wrap { margin-top: 4px; }
+/* ===== v1.42.11：资产来源堆叠面积图 —— 底部常驻「最新一月构成占比」条 ===== */
+.fc-pct-sum {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 6px 16px; margin-bottom: 8px;
+    font-size: 12px; color: var(--text-secondary);
+}
+.fc-pct-sum .fc-ps-label { color: var(--text-muted); font-weight: 600; }
+.fc-pct-sum .fc-ps-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.fc-pct-sum .fc-ps-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: 0 0 auto; }
 @media (max-width: 640px) {
     .fc-total { font-size: 26px; }
 }

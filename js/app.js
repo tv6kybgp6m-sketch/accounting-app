@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.10';
+const APP_VERSION = '1.42.11';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9118,14 +9118,18 @@ function buildFcNetDetail(b) {
 
 // v1.41.94 逐月三条线：家底涨的 / 市场赚的 / 其他（其他 = 家底涨的 − 市场赚的）。
 // 去掉原「自己弄来的」（净入金/结余）那条线——用户平时不填，恒贴地没意义；两种口径统一这三条。
+// v1.42.11：为「资产怎么来的」堆叠面积图，额外把每一期拆成结余(saved)与「其他明细」
+// （rest = 待核对差额 + 固定资产市值变动，net 口径）逐月累计。恒等式：
+//   Σdelta = Σsaved + Σprofit + ΣfixedMove + Σunexplained，三层加起来正好 = 家底涨的。
+// 只新增字段，不动原 total/market/other 的口径，旧的三条线逻辑与历史测试不受影响。
 function fcSeries() {
     const member = state.balanceOwner;
     const info = balancePeriodInfo();
     const mp = netBridgeMonths(info);
-    if (!mp) return { labels: [], total: [], market: [], other: [] };
+    if (!mp) return { labels: [], total: [], market: [], other: [], saved: [], rest: [] };
     const keys = [mp.prev].concat(mp.range.filter(m => m !== mp.prev));
-    const labels = [], total = [], market = [], other = [];
-    let baseNet = null, baseAsset = null, accMarket = 0;
+    const labels = [], total = [], market = [], other = [], saved = [], rest = [];
+    let baseNet = null, baseAsset = null, accMarket = 0, accSaved = 0, accRest = 0;
     keys.forEach((m, i) => {
         const cat = balancesByCat(m, member);
         const has = Object.keys(cat).length > 0;
@@ -9133,22 +9137,34 @@ function fcSeries() {
         if (i === 0) {
             baseNet = tt ? tt.net : null;
             baseAsset = tt ? tt.asset : null;
-            labels.push(m.replace('-', '年') + '月'); total.push(0); market.push(0); other.push(0);
+            labels.push(m.replace('-', '年') + '月');
+            total.push(0); market.push(0); other.push(0); saved.push(0); rest.push(0);
             return;
         }
-        accMarket += (fcCaliber === 'net')
-            ? netWorthBridge(m, keys[i - 1]).profit
-            : returnSummary([m], member).total;
         const tv = (fcCaliber === 'net')
             ? (tt && baseNet !== null ? Math.round((tt.net - baseNet) * 100) / 100 : null)
             : (tt && baseAsset !== null ? Math.round((tt.asset - baseAsset) * 100) / 100 : null);
-        const mv = Math.round(accMarket * 100) / 100;
+        let mv, sv = null, rv = null;
+        if (fcCaliber === 'net') {
+            const b = netWorthBridge(m, keys[i - 1]);
+            accMarket += b.profit;
+            accSaved += b.saved;
+            accRest += (b.unexplained + b.fixedMove);
+            mv = Math.round(accMarket * 100) / 100;
+            sv = Math.round(accSaved * 100) / 100;
+            rv = Math.round(accRest * 100) / 100;
+        } else {
+            accMarket += returnSummary([m], member).total;
+            mv = Math.round(accMarket * 100) / 100;
+        }
         total.push(tv);
         market.push(mv);
         other.push(tv === null ? null : Math.round((tv - mv) * 100) / 100);
+        saved.push(tv === null ? null : sv);
+        rest.push(tv === null ? null : rv);
         labels.push(m.replace('-', '年') + '月');
     });
-    return { labels, total, market, other };
+    return { labels, total, market, other, saved, rest };
 }
 
 function renderFamilyChange() {
@@ -9205,8 +9221,10 @@ function drawFcChart() {
     if (!canvas) return;
     const s = fcSeries();
     const empty = document.getElementById('fcChartEmpty');
+    const pctSum = document.getElementById('fcPctSum');
     if (s.labels.length < 2 || s.total.filter(v => v !== null).length < 2) {
         if (empty) { empty.textContent = '这段时间只有不到两个月记了余额，看不出趋势'; empty.classList.remove('hidden'); }
+        if (pctSum) pctSum.classList.add('hidden');
         if (charts.fc) { charts.fc.destroy(); charts.fc = null; }
         return;
     }
@@ -9218,26 +9236,66 @@ function drawFcChart() {
     // 不调 chartMaskFor（它会按页重设全局，切口径时反而把 hero 的数字打成 ****）
     const mm = moneyVisible ? formatCurrency : () => '****';
     const wan = v => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v);
-    const ds = [
-        { label: '家底涨的', data: s.total, borderWidth: 2.5, tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
-        { label: '市场赚的', data: s.market, borderWidth: 2, borderDash: [6, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
-        { label: '其他', data: s.other, borderWidth: 2, borderDash: [2, 3], tension: 0.3, spanGaps: true, pointRadius: 0, pointHoverRadius: 5 },
-    ];
+    const isNet = fcCaliber === 'net';
+    // v1.42.11：堆叠面积图。net 口径三层：结余 / 市场赚的 / 待核对+固定资产；
+    // gross 口径两层：市场赚的 / 其他。三层(两层)逐月累计，加总 = 家底涨的。
+    const layers = isNet
+        ? [
+            { key: 'saved', label: '结余', data: s.saved, color: '#3b82f6' },
+            { key: 'market', label: '市场赚的', data: s.market, color: '#f59e0b' },
+            { key: 'rest', label: '待核对+固定资产', data: s.rest, color: '#10b981' },
+          ]
+        : [
+            { key: 'market', label: '市场赚的', data: s.market, color: '#f59e0b' },
+            { key: 'other', label: '其他', data: s.other, color: '#10b981' },
+          ];
+    const ds = layers.map(L => ({
+        label: L.label, data: L.data,
+        borderWidth: 1, borderColor: L.color, backgroundColor: L.color,
+        tension: 0.3, pointRadius: 0, pointHoverRadius: 4, fill: true,
+    }));
+    // 计算某一月各层的构成占比（分母 = 家底涨的累计，即各层之和；<=0 或缺数据时不标百分比）
+    const pctOf = (i) => {
+        const tot = s.total[i];
+        if (tot === null || tot === undefined || Math.abs(tot) < 0.005) return null;
+        const out = {};
+        layers.forEach(L => {
+            const v = L.data[i];
+            out[L.key] = (v === null || v === undefined) ? null : Math.round((v / tot) * 1000) / 10;
+        });
+        return out;
+    };
+    // 底部常驻：最新一个月的构成占比
+    const lastIdx = s.total.length - 1;
+    const paintPctSum = () => {
+        if (!pctSum) return;
+        const p = pctOf(lastIdx);
+        if (!p) { pctSum.classList.add('hidden'); return; }
+        const bits = layers.map(L => {
+            const v = p[L.key];
+            const val = v === null ? '—' : v + '%';
+            return `<span class="fc-ps-item"><i class="fc-ps-dot" style="background:${L.color}"></i>${_esc(L.label)} ${val}</span>`;
+        }).join('');
+        pctSum.innerHTML = `<span class="fc-ps-label">${_esc(s.labels[lastIdx])} 资产构成</span>` + bits;
+        pctSum.classList.remove('hidden');
+    };
     const paint = () => {
         // v1.41.95：以前读 --viz-series-*，但那几个变量从没定义过、注入失败就回落成黑白。
         // 写死固定鲜艳色，Mac 原生壳和手机都稳定彩色，不再依赖外部注入。
-        const cols = ['#3b82f6', '#f59e0b', '#10b981'];   // 蓝=家底涨的 橙=市场赚的 绿=其他
-        ds.forEach((d, i) => {
-            const c = cols[i];
-            d.borderColor = c; d.backgroundColor = c; d.pointBackgroundColor = c;
-        });
         charts.fc = new Chart(canvas.getContext('2d'), {
             type: 'line',
             data: { labels: s.labels, datasets: ds },
             plugins: [chartCrosshairPlugin(entries => {
-                const parts = entries.filter(e => e.raw !== null && e.raw !== undefined)
-                    .map(e => `${e.datasetLabel} ${mm(e.raw)}`);
-                return parts.length ? `${entries[0].label}  ${parts.join(' · ')}` : '';
+                const idx = entries.length ? entries[0].dataIndex : lastIdx;
+                const p = pctOf(idx);
+                const parts = layers.map(L => {
+                    const v = L.data[idx];
+                    const amt = (v === null || v === undefined) ? '该月未记' : mm(v);
+                    const pv = (p && p[L.key] !== null && p[L.key] !== undefined) ? `（${p[L.key]}%）` : '';
+                    return `${L.label} ${amt}${pv}`;
+                });
+                const head = (entries.length && entries[0].label) ? entries[0].label : s.labels[idx];
+                return `${head}  ${parts.join(' · ')}`;
             })],
             options: {
                 ...chartReadOptions(), responsive: true, maintainAspectRatio: false,
@@ -9247,11 +9305,12 @@ function drawFcChart() {
                         ? `${c.dataset.label}: 该月未记余额` : `${c.dataset.label}: ${mm(c.raw)}` } },
                 },
                 scales: {
-                    x: { grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
-                    y: { position: 'left', grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
+                    x: { stacked: true, grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+                    y: { stacked: true, position: 'left', grid: { color: palette.grid }, ticks: { color: palette.text, font: { size: 10 }, callback: wan } },
                 },
             },
         });
+        paintPctSum();
     };
     paint();
 }
