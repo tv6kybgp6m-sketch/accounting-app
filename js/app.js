@@ -9256,13 +9256,14 @@ function drawFcChart() {
         borderWidth: 1, borderColor: L.color, backgroundColor: L.color,
         tension: 0.3, pointRadius: 0, pointHoverRadius: 4, fill: true,
     }));
-    // 总额线：单独 stack，不堆叠，画在最上面，颜色用紫（跟总额框同色），带数据点
+    // 总额线：单独 stack，不堆叠，颜色用紫（跟总额框同色），带数据点。
+    // 放在数组最后，让 Chart.js 最后画它 —— 面积层先画、总额线压在最上面，不被盖住。
     const totalDs = {
         label: '家底涨的', data: s.total, stack: 'total',
         borderColor: '#a855f7', backgroundColor: '#a855f7', borderWidth: 2.5,
         tension: 0.3, pointRadius: 0, pointHoverRadius: 5, fill: false,
     };
-    const ds = [totalDs, ...stackDs];
+    const ds = [...stackDs, totalDs];
     // 计算某一月各来源的构成占比（按绝对值：各层 |值| 之和为分母，占比 0~100% 恒正、和=100%）
     const pctOf = (i) => {
         const vals = layers.map(L => L.data[i]);

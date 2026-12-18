@@ -5226,9 +5226,9 @@ async function run() {
                 /key: 'rest', label: '待核对\+固定资产'/.test(app90) &&
                 /key: 'other', label: '其他'/.test(app90) &&
                 /x: \{ stacked: true/.test(app90) && /y: \{ stacked: true/.test(app90));
-            ok('JS v1.42.12：总额线独立 stack=\'total\' 不堆叠、来源层 stack=\'source\'，数据集顺序为总额在前',
+            ok('JS v1.42.12：总额线独立 stack=\'total\' 不堆叠、来源层 stack=\'source\'，总额线排在最后（画在最上面不被面积层盖住）',
                 /label: '家底涨的', data: s\.total, stack: 'total'/.test(app90) &&
-                /const ds = \[totalDs, \.\.\.stackDs\];/.test(app90) &&
+                /const ds = \[\.\.\.stackDs, totalDs\];/.test(app90) &&
                 /stack: 'source'/.test(app90));
             ok('JS v1.42.12：占比改按绝对值（分母=各层 |值| 之和），恒正、和=100%，不再用总额做分母',
                 /const pctOf = \(i\) =>/.test(app90) &&
