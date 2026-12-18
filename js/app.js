@@ -9313,8 +9313,15 @@ function drawFcChart() {
                 ...chartReadOptions(), responsive: true, maintainAspectRatio: false,
                 plugins: {
                     legend: { display: true, position: 'bottom', labels: { color: palette.text, boxWidth: 12, font: { size: 10 } } },
-                    tooltip: { callbacks: { label: c => (c.raw === null || c.raw === undefined)
-                        ? `${c.dataset.label}: 该月未记余额` : `${c.dataset.label}: ${mm(c.raw)}` } },
+                    tooltip: { callbacks: { label: c => {
+                        // 鼠标 hover 走 Chart.js 默认 tooltip（chartCrosshair 的 format 只在触屏触发），
+                        // 所以百分比要在这里补上，否则桌面鼠标悬停看不到占比。
+                        if (c.raw === null || c.raw === undefined) return `${c.dataset.label}: 该月未记余额`;
+                        const layer = layers.find(L => L.label === c.dataset.label);
+                        const p = pctOf(c.dataIndex);
+                        const pv = (layer && p && p[layer.key] !== undefined) ? `（占 ${p[layer.key]}%）` : '';
+                        return `${c.dataset.label}: ${mm(c.raw)}${pv}`;
+                    } } },
                 },
                 scales: {
                     x: { stacked: true, grid: { display: false }, ticks: { color: palette.text, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
