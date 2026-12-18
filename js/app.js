@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.11';
+const APP_VERSION = '1.42.12';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -9237,8 +9237,10 @@ function drawFcChart() {
     const mm = moneyVisible ? formatCurrency : () => '****';
     const wan = v => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v);
     const isNet = fcCaliber === 'net';
-    // v1.42.11：堆叠面积图。net 口径三层：结余 / 市场赚的 / 待核对+固定资产；
-    // gross 口径两层：市场赚的 / 其他。三层(两层)逐月累计，加总 = 家底涨的。
+    // v1.42.12：总额线（家底涨的）单独一条、不参与堆叠，画在最上面做「总盘子」；
+    // 下面三层(两层)是来源，堆叠面积，加总 = 家底涨的。
+    // 占比改按「绝对值」算：分母 = 各层绝对值之和，占比恒为正、三层和 = 100%，
+    // 正负号交给金额本身的红涨绿跌去体现，不再出现「结余负但占比正」的怪相。
     const layers = isNet
         ? [
             { key: 'saved', label: '结余', data: s.saved, color: '#3b82f6' },
@@ -9249,20 +9251,26 @@ function drawFcChart() {
             { key: 'market', label: '市场赚的', data: s.market, color: '#f59e0b' },
             { key: 'other', label: '其他', data: s.other, color: '#10b981' },
           ];
-    const ds = layers.map(L => ({
-        label: L.label, data: L.data,
+    const stackDs = layers.map(L => ({
+        label: L.label, data: L.data, stack: 'source',
         borderWidth: 1, borderColor: L.color, backgroundColor: L.color,
         tension: 0.3, pointRadius: 0, pointHoverRadius: 4, fill: true,
     }));
-    // 计算某一月各层的构成占比（分母 = 家底涨的累计，即各层之和；<=0 或缺数据时不标百分比）
+    // 总额线：单独 stack，不堆叠，画在最上面，颜色用紫（跟总额框同色），带数据点
+    const totalDs = {
+        label: '家底涨的', data: s.total, stack: 'total',
+        borderColor: '#a855f7', backgroundColor: '#a855f7', borderWidth: 2.5,
+        tension: 0.3, pointRadius: 0, pointHoverRadius: 5, fill: false,
+    };
+    const ds = [totalDs, ...stackDs];
+    // 计算某一月各来源的构成占比（按绝对值：各层 |值| 之和为分母，占比 0~100% 恒正、和=100%）
     const pctOf = (i) => {
-        const tot = s.total[i];
-        if (tot === null || tot === undefined || Math.abs(tot) < 0.005) return null;
+        const vals = layers.map(L => L.data[i]);
+        if (vals.some(v => v === null || v === undefined)) return null;
+        const denom = vals.reduce((a, v) => a + Math.abs(v), 0);
+        if (denom < 0.005) return null;
         const out = {};
-        layers.forEach(L => {
-            const v = L.data[i];
-            out[L.key] = (v === null || v === undefined) ? null : Math.round((v / tot) * 1000) / 10;
-        });
+        layers.forEach((L, k) => { out[L.key] = Math.round((Math.abs(vals[k]) / denom) * 1000) / 10; });
         return out;
     };
     // 底部常驻：最新一个月的构成占比
@@ -9287,15 +9295,18 @@ function drawFcChart() {
             data: { labels: s.labels, datasets: ds },
             plugins: [chartCrosshairPlugin(entries => {
                 const idx = entries.length ? entries[0].dataIndex : lastIdx;
+                const head = (entries.length && entries[0].label) ? entries[0].label : s.labels[idx];
                 const p = pctOf(idx);
                 const parts = layers.map(L => {
                     const v = L.data[idx];
                     const amt = (v === null || v === undefined) ? '该月未记' : mm(v);
-                    const pv = (p && p[L.key] !== null && p[L.key] !== undefined) ? `（${p[L.key]}%）` : '';
+                    const pv = (p && p[L.key] !== undefined) ? `（占 ${p[L.key]}%）` : '';
                     return `${L.label} ${amt}${pv}`;
                 });
-                const head = (entries.length && entries[0].label) ? entries[0].label : s.labels[idx];
-                return `${head}  ${parts.join(' · ')}`;
+                // 总额单独一行，不占百分比（它是分母参照，不是「来源」之一）
+                const tv = s.total[idx];
+                const tAmt = (tv === null || tv === undefined) ? '该月未记' : mm(tv);
+                return `${head}  家底涨的 ${tAmt} · ${parts.join(' · ')}`;
             })],
             options: {
                 ...chartReadOptions(), responsive: true, maintainAspectRatio: false,

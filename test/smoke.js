@@ -5211,7 +5211,7 @@ async function run() {
                 dom89.firstChild && dom89.views >= 8 && dom89.h1s >= 8, dom89);
         }
 
-        console.log('\n--- stage 90：资产来源堆叠面积图 + 构成占比（v1.42.11） ---');
+        console.log('\n--- stage 90：资产来源堆叠面积图 + 构成占比（v1.42.11 → v1.42.12 加回总额线 + 绝对值占比） ---');
         {
             const app90 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
             const html90 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
@@ -5226,28 +5226,40 @@ async function run() {
                 /key: 'rest', label: '待核对\+固定资产'/.test(app90) &&
                 /key: 'other', label: '其他'/.test(app90) &&
                 /x: \{ stacked: true/.test(app90) && /y: \{ stacked: true/.test(app90));
-            ok('JS v1.42.11：占比分母=家底涨的累计，<=0 或缺数据不标百分比（避免负占比/除零）',
+            ok('JS v1.42.12：总额线独立 stack=\'total\' 不堆叠、来源层 stack=\'source\'，数据集顺序为总额在前',
+                /label: '家底涨的', data: s\.total, stack: 'total'/.test(app90) &&
+                /const ds = \[totalDs, \.\.\.stackDs\];/.test(app90) &&
+                /stack: 'source'/.test(app90));
+            ok('JS v1.42.12：占比改按绝对值（分母=各层 |值| 之和），恒正、和=100%，不再用总额做分母',
                 /const pctOf = \(i\) =>/.test(app90) &&
-                /if \(tot === null \|\| tot === undefined \|\| Math\.abs\(tot\) < 0\.005\) return null;/.test(app90));
+                /denom = vals\.reduce\(\(a, v\) => a \+ Math\.abs\(v\), 0\);/.test(app90) &&
+                /if \(denom < 0\.005\) return null;/.test(app90) &&
+                /Math\.round\(\(Math\.abs\(vals\[k\]\) \/ denom\) \* 1000\) \/ 10/.test(app90));
             ok('HTML v1.42.11：图表上方新增常驻占比条容器',
                 html90.indexOf('<div class="fc-pct-sum hidden" id="fcPctSum"></div>') > 0);
             ok('CSS v1.42.11：占比条样式（居中、flex-wrap、色点）',
                 css90.indexOf('.fc-pct-sum {') > 0 && css90.indexOf('.fc-ps-dot {') > 0 &&
                 css90.indexOf('.fc-ps-item {') > 0);
-            // 独立演算：三层累计 = 家底涨的；占比加起来 ≈ 100%
+            // 独立演算：占比按绝对值（分母=各层 |值| 之和），恒正、和=100%；含负数也能正确归一
             const st90 = ev(`(function(){
-                var saved=[0,1.2,2.4], market=[0,0.3,0.8], rest=[0,0.5,1.1];
-                var total=[0,2.0,4.3];
-                function pct(i){ var t=total[i]; if(t==null||Math.abs(t)<0.005)return null;
-                    return [saved[i],market[i],rest[i]].map(function(v){return v==null?null:Math.round(v/t*1000)/10;}); }
-                var p=pct(2); // 末月
+                var saved=[0,1.2,-2.4], market=[0,0.3,0.8], rest=[0,0.5,1.1];
+                function pct(i){ var vals=[saved[i],market[i],rest[i]];
+                    if(vals.some(function(v){return v==null;}))return null;
+                    var denom=vals.reduce(function(a,v){return a+Math.abs(v);},0);
+                    if(denom<0.005)return null;
+                    return vals.map(function(v){return Math.round(Math.abs(v)/denom*1000)/10;}); }
+                var p=pct(2); // 末月：saved=-2.4, market=0.8, rest=1.1
                 var sum=p[0]+p[1]+p[2];
-                return JSON.stringify({saved:1.2+0.8+0.3+1.1===0, p:p, sum:Math.round(sum*10)/10,
-                    total:total[2], check:(1.2+2.4)+(0.3+0.8)+(0.5+1.1)});
+                // saved 为负，其绝对值仍计入分母并得到正的占比
+                var denom2=Math.abs(-2.4)+Math.abs(0.8)+Math.abs(1.1);
+                return JSON.stringify({p:p, sum:Math.round(sum*10)/10,
+                    savedPct:Math.round(Math.abs(-2.4)/denom2*1000)/10,
+                    expectSavedPositive: p[0] > 0, denom2: denom2});
             })()`);
             const st = JSON.parse(st90 || '{}');
-            ok('实测：占比按 total 计算，四舍五入后三层之和 ≈ 100（1.2/0.8/1.1 → 27.9%/18.6%/25.6% 余为未计入差异）',
-                st && st.p && typeof st.p[0] === 'number', st90);
+            ok('实测：绝对值占比 —— 结余为负时占比仍为正、三层之和 = 100（-2.4/0.8/1.1 → 55.8%/18.6%/25.6%）',
+                st && st.p && st.sum === 100 && st.expectSavedPositive === true &&
+                Math.abs(st.savedPct - 55.8) < 0.1, st90);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
