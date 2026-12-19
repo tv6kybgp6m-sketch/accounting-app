@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.13';
+const APP_VERSION = '1.42.14';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -10548,10 +10548,24 @@ function renderScopeModal() {
     if (!body) return;
     const { groups, auto, picked } = returnScopeGroups();
     const manual = (state.settings || {}).returnAccountMode === 'manual';
-    document.getElementById('scopeModalSub').textContent = manual
-        ? `手动挑选中 · 共 ${picked.size} 个账户参与收益率`
-        : `按「四笔钱」归类自动选 · 共 ${picked.size} 个账户参与收益率`;
-    body.innerHTML = `<div class="scope-head">
+    // v1.42.14：口径面板里加「按资产种类」入口，类别完全由用户自己勾
+    const catOn = returnCatModeOn();
+    const pickedCats = new Set(returnCatIds());
+    document.getElementById('scopeModalSub').textContent = catOn
+        ? `按资产种类 · 已勾 ${pickedCats.size} 类 · 本钱只算这些类别`
+        : (manual ? `手动挑选中 · 共 ${picked.size} 个账户参与收益率`
+            : `按「四笔钱」归类自动选 · 共 ${picked.size} 个账户参与收益率`);
+    const catSection = `<div class="scope-cat">
+        <label class="scope-cat-switch"><input type="checkbox" id="scopeCatMode" ${catOn ? 'checked' : ''}> <b>按资产种类算收益率</b></label>
+        <div class="scope-cat-sub">${catOn
+            ? '本钱只算勾中的类别；已按你的资产归类预选，可自行调整。未勾类别（如货币基金、活期）那点收益忽略不计。'
+            : '开启后自己勾哪些类别算进本钱；不开启就是原来的按账户口径。'}</div>
+        ${catOn ? `<div class="scope-cat-grid">${sheetAssetCats().map(c => {
+            const t = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
+            return `<label class="scope-cat-item"><input type="checkbox" data-scope-cat="${c.key}" ${pickedCats.has(c.key) ? 'checked' : ''}> <i class="fa-solid ${c.icon}"></i> ${_esc(c.label)} <span class="scope-cat-tag">${_esc(t)}</span></label>`;
+        }).join('')}</div>` : ''}
+    </div>`;
+    body.innerHTML = catSection + `<div class="scope-head">
             <span></span><span>账户</span><span></span><span>记收益</span><span>算收益率</span><span></span>
         </div>` + groups.map(g => {
         if (!g.rows.length) return '';
@@ -10567,6 +10581,11 @@ function renderScopeModal() {
             </div>`).join('')}
         </div>`;
     }).join('') + `<div class="settings-sublabel scope-note">「记收益」= 出现在记收益列表；「算收益率」= 进收益率的分子分母。本金未知的月份会自动跳过。</div>`;
+    const catMode = document.getElementById('scopeCatMode');
+    if (catMode) catMode.addEventListener('change', () => toggleReturnCatMode(catMode.checked));
+    body.querySelectorAll('[data-scope-cat]').forEach(cb => cb.addEventListener('change', () => {
+        toggleReturnCatId(cb.dataset.scopeCat);
+    }));
     body.querySelectorAll('[data-scope-account]').forEach(cb => cb.addEventListener('change', () => {
         toggleScopeAccount(cb.dataset.scopeAccount);
     }));
@@ -15509,12 +15528,61 @@ function investmentAccountIds() {
 // 铁律：只有"本金已知"的账户才进收益率。本金已知 = 上月记过余额，或本月录了净入金。
 // 否则分子带着收益、分母却是 0，收益率会虚高到离谱：账户里本来有 10 万、只记了本月余额，
 // 赚 5000 会被算成 9.5%。这类账户从分子和分母同时剔除（收益金额照记，只是不参与算率）。
+// ==================== v1.42.14：收益率口径「按资产种类」 ====================
+// 用户在「口径」面板里自己勾哪些资产类别算进本钱；老口径（按账户）默认且逐字节不变。
+// 收益额只记到账户、没有类别维度，所以这里只收窄本钱，不动分子。
+function returnCatModeOn() {
+    return !!(state.settings && state.settings.returnCatMode === 'cat');
+}
+function returnCatIds() {
+    const ids = (state.settings && Array.isArray(state.settings.returnCatIds)) ? state.settings.returnCatIds : [];
+    return ids.filter(k => sheetAssetCats().some(c => c.key === k));
+}
+// 第一次打开开关时按用户自己打的资产归类给个建议初值，之后完全由他勾、可随时改
+function defaultReturnCatIds() {
+    return sheetAssetCats().filter(c => {
+        const t = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
+        return t === '长期投资' || t === '其他投资';
+    }).map(c => c.key);
+}
+// 按勾中类别收窄的账户级余额 map；默认关时直接返回原 balancesAtMonth（老口径不变）
+function scopedBalanceMap(month, member) {
+    if (!returnCatModeOn()) return balancesAtMonth(month, member);
+    const keys = returnCatIds();
+    const cells = balanceCellsAtMonth(month, member);
+    const out = {};
+    Object.keys(cells).forEach(id => {
+        let v = 0;
+        keys.forEach(k => { v += Number(cells[id][k]) || 0; });
+        out[id] = v;
+    });
+    return out;
+}
+function toggleReturnCatMode(on) {
+    const st = state.settings || (state.settings = {});
+    st.returnCatMode = on ? 'cat' : 'account';
+    if (on && (!Array.isArray(st.returnCatIds) || !st.returnCatIds.length)) {
+        st.returnCatIds = defaultReturnCatIds();
+    }
+    st.updatedAtSeed = Date.now();
+    saveState(); renderScopeModal(); refreshOpenSurfaces();
+}
+function toggleReturnCatId(key) {
+    const st = state.settings || (state.settings = {});
+    const list = Array.isArray(st.returnCatIds) ? st.returnCatIds.slice() : [];
+    const at = list.indexOf(key);
+    if (at >= 0) list.splice(at, 1); else list.push(key);
+    st.returnCatIds = list;
+    st.updatedAtSeed = Date.now();
+    saveState(); renderScopeModal(); refreshOpenSurfaces();
+}
+
 function portfolioMonthStats(month, ids, draft, memberOverride) {
     const scope = ids || investmentAccountIds();
     const member = memberOverride || state.balanceOwner;
     const prev = previousMonthOf(month);
-    const prevMap = prev ? balancesAtMonth(prev, member) : {};
-    const curMap = balancesAtMonth(month, member);
+    const prevMap = prev ? scopedBalanceMap(prev, member) : {};
+    const curMap = scopedBalanceMap(month, member);
     const retMap = returnsAtMonth(month, member);
 
     // 每个账户的净入金（留空 = 未录）
@@ -15735,8 +15803,8 @@ function portfolioIrr(months, member, accountId) {
     let missingFlow = false;
     for (const month of list) {
         const prev = previousMonthOf(month);
-        const prevMap = prev ? balancesAtMonth(prev, who) : {};
-        const curMap = balancesAtMonth(month, who);
+        const prevMap = prev ? scopedBalanceMap(prev, who) : {};
+        const curMap = scopedBalanceMap(month, who);
         const retMap = returnsAtMonth(month, who);
 
         // 本月净入金（留空 = 未录）
@@ -16478,12 +16546,20 @@ function renderReturnScope(info) {
         ? ` · <span class="rsl-warn">${_esc(missing.join('、'))} 本金未知，`
             + `<button class="link-btn" id="retGoBalance">去记 ${_esc(targetM ? targetM.replace('-', '年') + '月' : '')} 余额</button></span>`
         : '';
-    const ruleTxt = manual
-        ? `手动挑选 <b>${names.length}</b> 个账户`
-        : `只统计<b>稳健理财 / 长期投资</b>${incCash ? ' + 活钱' : ''}${incFixed ? ' + 固定资产' : ''}`;
+    const ruleTxt = returnCatModeOn()
+        ? `按资产种类算，本钱只算勾中的 <b>${returnCatIds().length}</b> 类`
+        : (manual ? `手动挑选 <b>${names.length}</b> 个账户`
+            : `只统计<b>稳健理财 / 长期投资</b>${incCash ? ' + 活钱' : ''}${incFixed ? ' + 固定资产' : ''}`);
+    // v1.42.14：按资产种类时，这行跟的是勾中的类别名，不是账户名
+    const catNames = returnCatIds().map(k => {
+        const c = sheetAssetCats().find(x => x.key === k);
+        return c ? c.label : k;
+    });
+    const shownNames = returnCatModeOn() ? catNames : names;
+    const emptyTip = returnCatModeOn() ? '（还没勾选类别，去「口径」里勾）' : '（还没有投资账户，去「四笔钱」归类）';
     const head = `<span class="rsl-tag">口径</span>`
         + `<span class="rsl-text" id="retScopeNote">${ruleTxt}：`
-        + `${_esc(names.join('、') || '（还没有投资账户，去「四笔钱」归类）')}${warnTxt}</span>`;
+        + `${_esc(shownNames.join('、') || emptyTip)}${warnTxt}</span>`;
     const toggles = `<span class="rsl-actions">`
         + `<button class="link-btn" id="retScopeOpen">调整</button>`
         + (manual ? '' : `<button class="link-btn" id="retScopeCash">${incCash ? '不含活钱' : '把活钱也算进来'}</button>`)
@@ -16497,6 +16573,7 @@ function renderReturnScope(info) {
                     ? '本月月末余额没填（清仓归零也要记一笔 0，只删掉那一格不算数）'
                     : `缺 ${_esc(prevM ? prevM.replace('-', '年') + '月' : '上月')} 的余额`}，`
                 + `本月只能算收益金额、算不出收益率。</div>` : '')
+            + (returnCatModeOn() ? `<div class="ret-excluded">按资产种类口径：未勾选类别（如货币基金、活期）的余额不计入本钱；赚的钱仍按账户记，未勾类别那点收益忽略不计。收益额与账户排行不受影响。</div>` : '')
             + `<div class="ret-excluded">收益率只按"能算出本金"的月份逐月连乘（时间加权），本金未知的月份会被跳过，不会当成 0% 拖低结果；按月看那个月会留空，按年会跳过它，所以换个档位看着像"又好了"。</div>`
             + `</div>`
         : '';
@@ -16734,123 +16811,7 @@ function renderReturnPie(ctx, info) {
     charts.returns.$centerText = { label: '', value: '' };
 }
 
-// ==================== v1.42.13：按资产种类统计（与按账户口径并列） ====================
-// 用户诉求：一个账户里混着活期/货基/股基/股票/债券/黄金，按账户算收益率时本钱被现金类摊薄，
-// 想只把"真正投资的那几类"算进本钱。老口径（investmentAccountIds / portfolioMonthStats）一行不动。
-// 用用户自己在「资产归类」里打的 balClassTags 标签挑类别，软件不替他判断哪类算投资。
-let retBreakdownMode = 'account';   // 临时展示态，不落盘不进同步（同 fcCaliber）
-
-function setReturnBreakdownMode(m) {
-    retBreakdownMode = m === 'cat' ? 'cat' : 'account';
-    document.querySelectorAll('#retBreakdownMode [data-ret-breakdown]').forEach(b =>
-        b.classList.toggle('active', b.dataset.retBreakdown === retBreakdownMode));
-    renderReturnBreakdown(returnPeriodInfo());
-}
-
-// 算进本钱的资产类别：用户自己标的「长期投资 / 其他投资」。
-function returnInvestCatKeys() {
-    return sheetAssetCats().filter(c => {
-        const t = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
-        return t === '长期投资' || t === '其他投资';
-    }).map(c => c.key);
-}
-
-// 按类别收窄后的本钱：现有投资账户范围内，只累加中选类别的余额格子。
-function catScopedBalance(month, ids, member) {
-    if (!month) return { v: 0, has: false };
-    const cells = balanceCellsAtMonth(month, member);
-    const keys = returnInvestCatKeys();
-    let v = 0, has = false;
-    (ids || []).forEach(id => {
-        const per = cells[id];
-        if (!per) return;
-        has = true;
-        keys.forEach(k => { v += Number(per[k]) || 0; });
-    });
-    return { v, has };
-}
-
-// 新口径月度三要素：本钱按类别收窄，赚的钱仍是账户级收益额（收益只记到账户，没法按类别拆）。
-function catPortfolioMonthStats(month, ids, member) {
-    const scope = ids || investmentAccountIds();
-    const who = member || state.balanceOwner;
-    const prev = previousMonthOf(month);
-    const p = prev ? catScopedBalance(prev, scope, who) : { v: 0, has: false };
-    const c = catScopedBalance(month, scope, who);
-    const retMap = returnsAtMonth(month, who);
-    let profit = 0, flow = 0, flowKnown = false;
-    scope.forEach(id => {
-        if (retMap[id] !== undefined && retMap[id] !== null) profit += Number(retMap[id]) || 0;
-    });
-    state.returns.forEach(r => {
-        if (r.month !== month || !scope.includes(r.accountId)) return;
-        if (who !== 'all' && r.member !== who) return;
-        if (r.flow === undefined || r.flow === null || r.flow === '') return;
-        flow += Number(r.flow) || 0; flowKnown = true;
-    });
-    const v0 = p.v, v1 = c.v;
-    const base = flowKnown ? v0 + flow / 2 : (v0 + v1) / 2;
-    // 本金未知或本钱为 0 就不给数，绝不编一个看似合理的高收益率
-    const rate = (base > 0 && c.has && (p.has || flowKnown)) ? profit / base : null;
-    return { rate, base, profit, v0, v1, flow, flowKnown };
-}
-
-function renderReturnBreakdownByCat(info) {
-    const container = document.getElementById('retBreakdownList');
-    const title = document.getElementById('retBreakdownTitle');
-    const hint = document.getElementById('retBreakdownHint');
-    if (title) title.textContent = `资产种类统计 · ${info.title}`;
-    if (hint) hint.textContent = '本钱只算标为长期投资 / 其他投资的类别';
-    const scope = investmentAccountIds();
-    const cats = sheetAssetCats().filter(c => returnInvestCatKeys().includes(c.key));
-    const months = info.months || [];
-    const lastMonth = months.length ? months[months.length - 1] : null;
-    const cells = lastMonth ? balanceCellsAtMonth(lastMonth) : {};
-    const byCat = {};
-    cats.forEach(c => {
-        let v = 0;
-        scope.forEach(id => { v += Number((cells[id] || {})[c.key]) || 0; });
-        byCat[c.key] = v;
-    });
-    const total = cats.reduce((s, c) => s + byCat[c.key], 0);
-
-    // 区间收益率：逐月算率再连乘，算不出的月份跳过（与老口径 portfolioCumulative 同思路）
-    let acc = 1, used = 0;
-    months.forEach(m => {
-        const st = catPortfolioMonthStats(m, scope);
-        if (st.rate !== null && isFinite(st.rate)) { acc *= (1 + st.rate); used++; }
-    });
-    const cum = used ? acc - 1 : null;
-    const head = `<div class="ret-cat-sum"><span>本钱 ${maskMoney(total)}</span>`
-        + `<span>${_esc(info.title)} 收益率 ${cum === null ? '算不出' : pctText(cum)}</span></div>`;
-    const rows = cats.filter(c => byCat[c.key] !== 0)
-        .sort((a, b) => Math.abs(byCat[b.key]) - Math.abs(byCat[a.key]));
-    if (!rows.length) {
-        container.innerHTML = head + '<div class="breakdown-empty">该期这些类别还没有余额记录</div>';
-        return;
-    }
-    const body = rows.map(c => {
-        const v = byCat[c.key];
-        const pct = total ? Math.abs(v / total) * 100 : 0;
-        const tag = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
-        return `<div class="breakdown-item">
-            <div class="breakdown-icon" style="background:${c.color}22;color:${c.color}"><i class="fa-solid ${c.icon}"></i></div>
-            <div class="breakdown-main">
-                <div class="breakdown-head">
-                    <span class="breakdown-name">${_esc(c.label)} <span class="ret-cat-tag">${_esc(tag)}</span></span>
-                    <span class="breakdown-amount income">${maskMoney(v)}</span>
-                </div>
-                <div class="breakdown-bar"><div class="breakdown-bar-fill" style="width:${Math.min(pct, 100).toFixed(1)}%;background:${c.color}"></div></div>
-            </div>
-        </div>`;
-    }).join('');
-    container.innerHTML = head + body
-        + '<div class="ret-cat-note">赚的钱仍是按账户记的一个数；若这些账户里还有未计入的类别（现金、货币基金等）也产生了收益，收益率会略偏高。历史月份同样按此口径重算，但收益额无法追溯拆到类别。</div>';
-}
-
 function renderReturnBreakdown(info) {
-    // v1.42.13：切到「按资产种类」走独立口径，下面按账户的老逻辑一行未动
-    if (retBreakdownMode === 'cat') { renderReturnBreakdownByCat(info); return; }
     const container = document.getElementById('retBreakdownList');
     if (!container) return;
     const title = document.getElementById('retBreakdownTitle');
@@ -17292,10 +17253,6 @@ function initReturnListeners() {
     });
     document.querySelectorAll('#retMetric [data-ret-metric]').forEach(btn => {
         btn.addEventListener('click', () => setReturnMetric(btn.dataset.retMetric));
-    });
-    // v1.42.13：账户 / 资产种类两种统计口径并列切换，默认按账户
-    document.querySelectorAll('#retBreakdownMode [data-ret-breakdown]').forEach(btn => {
-        btn.addEventListener('click', () => setReturnBreakdownMode(btn.dataset.retBreakdown));
     });
     bindYmAnchorBtn('returnYmBtn',
         () => { const p = prevMonthYM(); return { y: state.returnYear || p.y, m: state.returnMonth || p.m }; },
