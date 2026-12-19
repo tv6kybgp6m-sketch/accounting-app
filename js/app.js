@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.12';
+const APP_VERSION = '1.42.13';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -16734,7 +16734,123 @@ function renderReturnPie(ctx, info) {
     charts.returns.$centerText = { label: '', value: '' };
 }
 
+// ==================== v1.42.13：按资产种类统计（与按账户口径并列） ====================
+// 用户诉求：一个账户里混着活期/货基/股基/股票/债券/黄金，按账户算收益率时本钱被现金类摊薄，
+// 想只把"真正投资的那几类"算进本钱。老口径（investmentAccountIds / portfolioMonthStats）一行不动。
+// 用用户自己在「资产归类」里打的 balClassTags 标签挑类别，软件不替他判断哪类算投资。
+let retBreakdownMode = 'account';   // 临时展示态，不落盘不进同步（同 fcCaliber）
+
+function setReturnBreakdownMode(m) {
+    retBreakdownMode = m === 'cat' ? 'cat' : 'account';
+    document.querySelectorAll('#retBreakdownMode [data-ret-breakdown]').forEach(b =>
+        b.classList.toggle('active', b.dataset.retBreakdown === retBreakdownMode));
+    renderReturnBreakdown(returnPeriodInfo());
+}
+
+// 算进本钱的资产类别：用户自己标的「长期投资 / 其他投资」。
+function returnInvestCatKeys() {
+    return sheetAssetCats().filter(c => {
+        const t = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
+        return t === '长期投资' || t === '其他投资';
+    }).map(c => c.key);
+}
+
+// 按类别收窄后的本钱：现有投资账户范围内，只累加中选类别的余额格子。
+function catScopedBalance(month, ids, member) {
+    if (!month) return { v: 0, has: false };
+    const cells = balanceCellsAtMonth(month, member);
+    const keys = returnInvestCatKeys();
+    let v = 0, has = false;
+    (ids || []).forEach(id => {
+        const per = cells[id];
+        if (!per) return;
+        has = true;
+        keys.forEach(k => { v += Number(per[k]) || 0; });
+    });
+    return { v, has };
+}
+
+// 新口径月度三要素：本钱按类别收窄，赚的钱仍是账户级收益额（收益只记到账户，没法按类别拆）。
+function catPortfolioMonthStats(month, ids, member) {
+    const scope = ids || investmentAccountIds();
+    const who = member || state.balanceOwner;
+    const prev = previousMonthOf(month);
+    const p = prev ? catScopedBalance(prev, scope, who) : { v: 0, has: false };
+    const c = catScopedBalance(month, scope, who);
+    const retMap = returnsAtMonth(month, who);
+    let profit = 0, flow = 0, flowKnown = false;
+    scope.forEach(id => {
+        if (retMap[id] !== undefined && retMap[id] !== null) profit += Number(retMap[id]) || 0;
+    });
+    state.returns.forEach(r => {
+        if (r.month !== month || !scope.includes(r.accountId)) return;
+        if (who !== 'all' && r.member !== who) return;
+        if (r.flow === undefined || r.flow === null || r.flow === '') return;
+        flow += Number(r.flow) || 0; flowKnown = true;
+    });
+    const v0 = p.v, v1 = c.v;
+    const base = flowKnown ? v0 + flow / 2 : (v0 + v1) / 2;
+    // 本金未知或本钱为 0 就不给数，绝不编一个看似合理的高收益率
+    const rate = (base > 0 && c.has && (p.has || flowKnown)) ? profit / base : null;
+    return { rate, base, profit, v0, v1, flow, flowKnown };
+}
+
+function renderReturnBreakdownByCat(info) {
+    const container = document.getElementById('retBreakdownList');
+    const title = document.getElementById('retBreakdownTitle');
+    const hint = document.getElementById('retBreakdownHint');
+    if (title) title.textContent = `资产种类统计 · ${info.title}`;
+    if (hint) hint.textContent = '本钱只算标为长期投资 / 其他投资的类别';
+    const scope = investmentAccountIds();
+    const cats = sheetAssetCats().filter(c => returnInvestCatKeys().includes(c.key));
+    const months = info.months || [];
+    const lastMonth = months.length ? months[months.length - 1] : null;
+    const cells = lastMonth ? balanceCellsAtMonth(lastMonth) : {};
+    const byCat = {};
+    cats.forEach(c => {
+        let v = 0;
+        scope.forEach(id => { v += Number((cells[id] || {})[c.key]) || 0; });
+        byCat[c.key] = v;
+    });
+    const total = cats.reduce((s, c) => s + byCat[c.key], 0);
+
+    // 区间收益率：逐月算率再连乘，算不出的月份跳过（与老口径 portfolioCumulative 同思路）
+    let acc = 1, used = 0;
+    months.forEach(m => {
+        const st = catPortfolioMonthStats(m, scope);
+        if (st.rate !== null && isFinite(st.rate)) { acc *= (1 + st.rate); used++; }
+    });
+    const cum = used ? acc - 1 : null;
+    const head = `<div class="ret-cat-sum"><span>本钱 ${maskMoney(total)}</span>`
+        + `<span>${_esc(info.title)} 收益率 ${cum === null ? '算不出' : pctText(cum)}</span></div>`;
+    const rows = cats.filter(c => byCat[c.key] !== 0)
+        .sort((a, b) => Math.abs(byCat[b.key]) - Math.abs(byCat[a.key]));
+    if (!rows.length) {
+        container.innerHTML = head + '<div class="breakdown-empty">该期这些类别还没有余额记录</div>';
+        return;
+    }
+    const body = rows.map(c => {
+        const v = byCat[c.key];
+        const pct = total ? Math.abs(v / total) * 100 : 0;
+        const tag = state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key] || '其他投资';
+        return `<div class="breakdown-item">
+            <div class="breakdown-icon" style="background:${c.color}22;color:${c.color}"><i class="fa-solid ${c.icon}"></i></div>
+            <div class="breakdown-main">
+                <div class="breakdown-head">
+                    <span class="breakdown-name">${_esc(c.label)} <span class="ret-cat-tag">${_esc(tag)}</span></span>
+                    <span class="breakdown-amount income">${maskMoney(v)}</span>
+                </div>
+                <div class="breakdown-bar"><div class="breakdown-bar-fill" style="width:${Math.min(pct, 100).toFixed(1)}%;background:${c.color}"></div></div>
+            </div>
+        </div>`;
+    }).join('');
+    container.innerHTML = head + body
+        + '<div class="ret-cat-note">赚的钱仍是按账户记的一个数；若这些账户里还有未计入的类别（现金、货币基金等）也产生了收益，收益率会略偏高。历史月份同样按此口径重算，但收益额无法追溯拆到类别。</div>';
+}
+
 function renderReturnBreakdown(info) {
+    // v1.42.13：切到「按资产种类」走独立口径，下面按账户的老逻辑一行未动
+    if (retBreakdownMode === 'cat') { renderReturnBreakdownByCat(info); return; }
     const container = document.getElementById('retBreakdownList');
     if (!container) return;
     const title = document.getElementById('retBreakdownTitle');
@@ -17176,6 +17292,10 @@ function initReturnListeners() {
     });
     document.querySelectorAll('#retMetric [data-ret-metric]').forEach(btn => {
         btn.addEventListener('click', () => setReturnMetric(btn.dataset.retMetric));
+    });
+    // v1.42.13：账户 / 资产种类两种统计口径并列切换，默认按账户
+    document.querySelectorAll('#retBreakdownMode [data-ret-breakdown]').forEach(btn => {
+        btn.addEventListener('click', () => setReturnBreakdownMode(btn.dataset.retBreakdown));
     });
     bindYmAnchorBtn('returnYmBtn',
         () => { const p = prevMonthYM(); return { y: state.returnYear || p.y, m: state.returnMonth || p.m }; },

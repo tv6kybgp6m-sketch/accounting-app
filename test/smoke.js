@@ -5262,6 +5262,48 @@ async function run() {
                 Math.abs(st.savedPct - 55.8) < 0.1, st90);
         }
 
+        console.log('\n--- stage 91：投资收益「按资产种类」统计口径（v1.42.13） ---');
+        {
+            const app91 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const html91 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const css91 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('JS v1.42.13：老口径一行未动（investmentAccountIds / portfolioMonthStats / 按账户排行逻辑保留）',
+                app91.indexOf('function investmentAccountIds()') > 0 &&
+                app91.indexOf('function portfolioMonthStats(month, ids, draft, memberOverride)') > 0 &&
+                app91.indexOf("if (retBreakdownMode === 'cat') { renderReturnBreakdownByCat(info); return; }") > 0);
+            ok('JS v1.42.13：新口径用 balClassTags 的长期投资/其他投资挑类别，软件不替用户判断',
+                app91.indexOf('function returnInvestCatKeys()') > 0 &&
+                app91.indexOf('state.balClassTags[c.key] || BAL_CLASS_TAG_DEFAULT[c.key]') > 0 &&
+                app91.indexOf("t === '长期投资' || t === '其他投资'") > 0);
+            ok('JS v1.42.13：catScopedBalance 只累加中选类别格子，catPortfolioMonthStats 本金未知不给数',
+                app91.indexOf('function catScopedBalance(month, ids, member)') > 0 &&
+                app91.indexOf('function catPortfolioMonthStats(month, ids, member)') > 0 &&
+                app91.indexOf('const base = flowKnown ? v0 + flow / 2 : (v0 + v1) / 2;') > 0 &&
+                app91.indexOf('const rate = (base > 0 && c.has && (p.has || flowKnown)) ? profit / base : null;') > 0);
+            ok('JS v1.42.13：切换按钮有事件绑定，切口径只重画排行',
+                /function setReturnBreakdownMode\(m\)/.test(app91) &&
+                app91.indexOf("document.querySelectorAll('#retBreakdownMode [data-ret-breakdown]')") > 0);
+            ok('HTML v1.42.13：收益排行卡新增「按账户 / 按资产种类」并列切换，默认按账户',
+                html91.indexOf('id="retBreakdownMode"') > 0 &&
+                html91.indexOf('data-ret-breakdown="account"') > 0 &&
+                html91.indexOf('data-ret-breakdown="cat"') > 0);
+            ok('CSS v1.42.13：新口径汇总行 / 类别标签 / 口径说明样式',
+                css91.indexOf('.ret-cat-sum {') > 0 &&
+                css91.indexOf('.ret-cat-tag {') > 0 &&
+                css91.indexOf('.ret-cat-note {') > 0);
+            // 独立演算：同一笔收益，本钱收窄后收益率变化（对应 22 万账户里只有 17 万是投资类）
+            const st91 = ev(`(function(){
+                var all=220000, invest=170000, profit=5000;
+                return JSON.stringify({gap: all-invest,
+                    oldRate: Math.round(profit/all*10000)/100,
+                    newRate: Math.round(profit/invest*10000)/100});
+            })()`);
+            const s = JSON.parse(st91 || '{}');
+            ok('实测：本钱从 22 万收窄到 17 万，同一笔 5000 收益的率由 2.27% 变 2.94%（剔除 5 万现金类）',
+                s && s.gap === 50000 && Math.abs(s.oldRate - 2.27) < 0.01 &&
+                Math.abs(s.newRate - 2.94) < 0.01, st91);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

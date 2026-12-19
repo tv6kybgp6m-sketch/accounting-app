@@ -669,6 +669,11 @@
                                 <h3 id="retBreakdownTitle">账户收益排行</h3>
                                 <span class="chart-subtitle" id="retBreakdownHint">点击账户查看历史收益</span>
                             </div>
+                            <!-- v1.42.13：保留按账户口径，另加「按资产种类」并列统计，默认按账户 -->
+                            <div class="drill-toggle" id="retBreakdownMode">
+                                <button class="gran-btn active" data-ret-breakdown="account">按账户</button>
+                                <button class="gran-btn" data-ret-breakdown="cat" title="本钱只算标为长期投资 / 其他投资的资产类别">按资产种类</button>
+                            </div>
                         </div>
                         <div class="breakdown-list" id="retBreakdownList"></div>
                     </div>
@@ -1557,7 +1562,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.12').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.13').catch(() => {});
             });
         }
     </script>
