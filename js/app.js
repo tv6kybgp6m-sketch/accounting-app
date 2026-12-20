@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.14';
+const APP_VERSION = '1.42.15';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -7024,7 +7024,7 @@ function renderBreakdownList() {
                 </div>
                 <div class="breakdown-main">
                     <div class="breakdown-head">
-                        <span class="breakdown-name">${cat?.name || '未知分类'}<span class="breakdown-rank">${i + 1}</span></span>
+                        <span class="breakdown-name">${_esc(cat?.name || '未知分类')}<span class="breakdown-rank">${i + 1}</span></span>
                         <span class="breakdown-amount">${sign}${formatCurrency(Math.abs(e.amount))}<em>${pct.toFixed(1)}%</em></span>
                     </div>
                     <div class="breakdown-bar"><div class="breakdown-fill" style="width:${Math.max(3, (e.signed / top) * 100)}%;background:${color}"></div></div>
@@ -15102,7 +15102,7 @@ function renderFundAccountPicker() {
     if (!box) return;
     box.innerHTML = state.accounts.filter(a => a.kind === 'asset').map(a => `
         <div class="facct-row">
-            <span class="facct-name"><i class="fa-solid ${a.icon}" style="color:${a.color}"></i> ${a.name}</span>
+            <span class="facct-name"><i class="fa-solid ${a.icon}" style="color:${a.color}"></i> ${_esc(a.name)}</span>
             <select class="facct-select" data-account="${a.id}">
                 <option value="" ${!a.bucket ? 'selected' : ''}>未分配</option>
                 ${FUND_BUCKETS.map(b => `<option value="${b.key}" ${a.bucket === b.key ? 'selected' : ''}>${b.name}</option>`).join('')}
@@ -16836,7 +16836,7 @@ function renderReturnBreakdown(info) {
             <div class="breakdown-icon" style="background:${r.color}22;color:${r.color}"><i class="fa-solid ${r.icon}"></i></div>
             <div class="breakdown-main">
                 <div class="breakdown-head">
-                    <span class="breakdown-name">${r.name}</span>
+                    <span class="breakdown-name">${_esc(r.name)}</span>
                     <span class="breakdown-amount ${r.amount >= 0 ? 'income' : 'expense'}">${maskMoney(r.amount)}${rateTxt ? ` <span class="breakdown-rate${rateCls}">${rateTxt}</span>` : ''}</span>
                 </div>
                 <div class="breakdown-bar"><div class="breakdown-bar-fill" style="width:${Math.min(pct, 100).toFixed(1)}%;background:${r.amount < 0 ? '#34c759' : r.color}"></div></div>
@@ -17135,7 +17135,7 @@ function openReturnDetailForPeriod(months, label) {
             <div class="breakdown-icon" style="background:${r.color}22;color:${r.color}"><i class="fa-solid ${r.icon}"></i></div>
             <div class="breakdown-main">
                 <div class="breakdown-head">
-                    <span class="breakdown-name">${r.name}</span>
+                    <span class="breakdown-name">${_esc(r.name)}</span>
                     <span class="breakdown-amount ${r.amount >= 0 ? 'income' : 'expense'}">${maskMoney(r.amount)}${rateTxt ? ` <span class="breakdown-rate ${rateCls}">${rateTxt}</span>` : ''}</span>
                 </div>
             </div>

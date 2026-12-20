@@ -15,3 +15,9 @@ native/Bookkeeping.swift[0-9a-zA-Z]??
 
 # 测试脚本临时改写版 index.html（测完会自动删）
 __test_index.html
+
+# UI 审视工具的抓图（pristine critique）
+.pristine/
+
+# 安全审计报告（一次性交付物，留本地不进代码仓库）
+安全审计报告_*.md

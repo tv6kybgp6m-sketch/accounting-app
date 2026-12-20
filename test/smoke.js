@@ -5318,6 +5318,22 @@ async function run() {
                 Math.abs(s91.oldRate - 3.33) < 0.01 && Math.abs(s91.newRate - 5) < 0.01, st91);
         }
 
+        console.log('\n--- stage 92：安全审计 SEC-001 四处用户输入名称补转义（v1.42.15） ---');
+        {
+            const app92 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            ok('JS v1.42.15：四笔钱账户选择器账户名转义（对照 10418 同类已 _esc）',
+                app92.indexOf('${_esc(a.name)}</span>') > 0 &&
+                app92.indexOf('class="facct-name"') > 0);
+            ok('JS v1.42.15：账户收益排行与账户历史两处 r.name 转义',
+                (app92.match(/\$\{_esc\(r\.name\)\}/g) || []).length === 2);
+            ok('JS v1.42.15：分类支出排行 cat.name 转义（含未知分类兜底）',
+                app92.indexOf('${_esc(cat?.name || \'未知分类\')}') > 0);
+            ok('JS v1.42.15：这 4 处无未转义残留（原 ${a.name}/${r.name}/${cat?.name} 裸串已消失）',
+                app92.indexOf('> ${a.name}</span>') < 0 &&
+                app92.indexOf('>${r.name}</span>') < 0 &&
+                app92.indexOf('>${cat?.name || \'未知分类\'}<span') < 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));
