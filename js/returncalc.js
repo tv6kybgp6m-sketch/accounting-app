@@ -700,11 +700,15 @@ function calc() {
         return;
     }
     const list = rcState.view === 'year' ? yearly : monthly;
-    body.innerHTML = '<tr><th>期间</th><th class="num">月度盘点收益</th><th class="num">按流水推算</th><th class="num">差额</th><th class="num">XIRR（本期）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
-        list.map(s => `<tr><td>${esc(s.label)}</td><td class="num">${fmt(s.profitLedger)}</td>
+    body.innerHTML = '<tr><th>期间</th><th class="num" title="该期初的上月末总资产（月度盘点余额）">期初总资产</th><th class="num" title="该期末的总资产（月度盘点余额）">期末总资产</th><th class="num" title="月度盘点里填的净入金；没填显示 —">净入金</th><th class="num" title="月度盘点里每月收益的合计">收益</th><th class="num" title="本期末市值 − 上期末市值 − 段内导入净转入">按流水推算</th><th class="num">差额</th><th class="num">XIRR（本期）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
+        list.map(s => `<tr><td>${esc(s.label)}</td>
+            <td class="num">${s.v0 !== undefined ? fmt(s.v0) : '—'}</td>
+            <td class="num">${s.v1 !== undefined ? fmt(s.v1) : '—'}</td>
+            <td class="num">${s.hasFlow ? fmt(s.flowLedger) : '—'}</td>
+            <td class="num">${fmt(s.profitLedger)}</td>
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
             <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
-    $('#rcSegNote').textContent = '按流水推算 = 本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
+    $('#rcSegNote').textContent = '期初 / 期末总资产 = 月度盘点里对应月末的余额合计；净入金（盘点）= 月度盘点里填的净入金（没填显示 —），可用来核对「期末 − 期初 − 净入金 = 收益」。按流水推算用的是导入的券商出入金：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
 }
 
 /* ---------- 事件 ---------- */

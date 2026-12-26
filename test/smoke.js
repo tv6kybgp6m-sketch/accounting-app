@@ -5457,6 +5457,21 @@ async function run() {
                 js97.indexOf('if (!any || !hasProfit) return null;') < 0);
         }
 
+        stage = 'stage 98：分段明细展示期初/期末总资产与净入金（v1.42.21）';
+        console.log('\n--- stage 98：分段明细展示期初/期末总资产与净入金（v1.42.21） ---');
+        {
+            const js98 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('JS v1.42.21：分段明细新增期初总资产 / 期末总资产 / 净入金 / 收益列',
+                js98.indexOf('>期初总资产</th>') > 0 && js98.indexOf('>期末总资产</th>') > 0 &&
+                js98.indexOf('>净入金</th>') > 0 && js98.indexOf('>收益</th>') > 0 &&
+                js98.indexOf('${s.v0 !== undefined ? fmt(s.v0) : \'—\'}') > 0 &&
+                js98.indexOf('${s.v1 !== undefined ? fmt(s.v1) : \'—\'}') > 0 &&
+                js98.indexOf('${s.hasFlow ? fmt(s.flowLedger) : \'—\'}') > 0);
+            ok('JS v1.42.21：说明写明「期末 − 期初 − 净入金 = 收益」且只读月度盘点',
+                js98.indexOf('期末 − 期初 − 净入金 = 收益') > 0 &&
+                js98.indexOf('期初 / 期末总资产 = 月度盘点里对应月末的余额合计') > 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));
