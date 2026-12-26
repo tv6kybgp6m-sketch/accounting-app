@@ -5334,6 +5334,39 @@ async function run() {
                 app92.indexOf('>${cat?.name || \'未知分类\'}<span') < 0);
         }
 
+        stage = 'stage 93：收益核算独立页面（v1.42.16）';
+        console.log('\n--- stage 93：收益核算独立页面（v1.42.16） ---');
+        {
+            const html93 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const app93 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            const js93 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            const sw93 = fs.readFileSync(path.join(REPO, 'sw.js'), 'utf8');
+            const css93 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('HTML v1.42.16：导航新增桌面专属「收益核算」入口',
+                html93.indexOf('data-view="returncalc"') > 0 &&
+                html93.indexOf('<span>收益核算</span>') > 0 &&
+                html93.indexOf('nav-item-desktop-only" data-view="returncalc"') > 0);
+            ok('HTML v1.42.16：视图容器与脚本加载',
+                html93.indexOf('id="view-returncalc"') > 0 &&
+                html93.indexOf('src="js/returncalc.js"') > 0);
+            ok('JS v1.42.16：renderView 接入 returncalc',
+                app93.indexOf("case 'returncalc': if (window.ReturnCalc) window.ReturnCalc.render(); break;") > 0);
+            ok('JS v1.42.16：只读取月度盘点市值与收益，不改主账本 state',
+                js93.indexOf('scopedBalanceMap(month, memberOf())') > 0 &&
+                js93.indexOf('returnsAtMonth(month, memberOf())') > 0 &&
+                js93.indexOf('saveStateNow') < 0 &&
+                js93.indexOf("localStorage.setItem(KEY, JSON.stringify(rcState))") > 0);
+            ok('JS v1.42.16：差额只提示不改写账本',
+                js93.indexOf('请到月度盘点核对') > 0 &&
+                js93.indexOf('profitImplied') > 0 && js93.indexOf('profitLedger') > 0);
+            ok('JS v1.42.16：支持 A/B/C 三种券商表头与手动列映射',
+                js93.indexOf('HEADERS_A') > 0 && js93.indexOf('HEADERS_B') > 0 &&
+                js93.indexOf("HEADERS_C = ['交易日期','出金','入金']") > 0 &&
+                js93.indexOf('rcColMapBox') > 0);
+            ok('SW v1.42.16：预缓存包含 returncalc.js', sw93.indexOf("'./js/returncalc.js'") > 0);
+            ok('CSS v1.42.16：收益核算页专属样式块', css93.indexOf('/* ===== v1.42.16') > 0 && css93.indexOf('#view-returncalc .rc-metrics') > 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

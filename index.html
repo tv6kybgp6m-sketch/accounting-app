@@ -84,6 +84,10 @@
                         <i class="fa-solid fa-arrow-trend-up"></i>
                         <span>投资收益</span>
                     </a>
+                    <a class="nav-item nav-item-desktop-only" data-view="returncalc" title="导入券商出入金流水，按具体日期精算 XIRR">
+                        <i class="fa-solid fa-calculator"></i>
+                        <span>收益核算</span>
+                    </a>
                     <a class="nav-item nav-item-desktop-only" data-view="budget">
                         <i class="fa-solid fa-wallet"></i>
                         <span>预算管理</span>
@@ -686,6 +690,117 @@
                                 </thead>
                                 <tbody id="retMonthlyBody"></tbody>
                             </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 收益核算 View (v1.42.16) -->
+                <section class="view" id="view-returncalc">
+                    <div class="view-header">
+                        <h1>收益核算</h1>
+                        <span class="rc-muted" style="font-size:12px">市值与收益额自动取月度盘点，导入流水只提供进出日期；不改写账本</span>
+                    </div>
+                    <div class="rc-wrap">
+                        <div class="rc-card">
+                            <div class="rc-row">
+                                <b>核算账户</b>
+                                <div id="rcAcctTabs" class="rc-row" style="gap:6px"></div>
+                                <button type="button" class="ghost sm" id="rcNewAcct">+ 新建</button>
+                                <span id="rcAcctOps" class="rc-row" style="gap:6px;margin-left:auto">
+                                    <label class="rc-muted" style="font-size:12px">关联主账本 <select id="rcLedgerAccount" class="sm"></select></label>
+                                    <button type="button" class="ghost sm" id="rcRenameAcct">改名</button>
+                                    <button type="button" class="ghost sm" id="rcDelAcct">删除</button>
+                                </span>
+                            </div>
+                            <div class="rc-foot" id="rcBarNote"></div>
+                        </div>
+
+                        <div id="rcAcctEditor">
+                            <div class="rc-card">
+                                <h2 style="margin-top:0">1 · 导入券商出入金流水（Excel / CSV）</h2>
+                                <div class="rc-notice">
+                                    三种表格各有入口，拖放文件会自动识别：<br>
+                                    <b>A 类（15 列）</b>：序号 / 交收日期 / 发生日期 / 证券代码 / 证券名称 / 交易类别 / … / 发生金额 / …<br>
+                                    <b>B 类（17 列）</b>：证券代码 / 成交日期 / 成交价格 / 成交数量 / 发生金额 / 资金余额 / … / 业务名称 / …<br>
+                                    <b>C 类（出入金分列）</b>：交易日期 / 出金 / 入金<br>
+                                    只把<b>银证转入 / 转出、银行转存 / 银行转取</b>计为外部现金流；买卖、分红、手续费都只是账户内变动，默认不计入。发生金额<b>正数＝转入、负数＝转出</b>。
+                                </div>
+                                <div class="rc-row" style="margin-bottom:10px">
+                                    <button type="button" class="ghost" id="rcPickA">导入 A 类（15 列）</button>
+                                    <button type="button" class="ghost" id="rcPickB">导入 B 类（17 列）</button>
+                                    <button type="button" class="ghost" id="rcPickC">导入 C 类（出金/入金）</button>
+                                    <input type="file" id="rcFileA" accept=".xlsx,.xls,.csv,.txt" style="display:none">
+                                    <input type="file" id="rcFileB" accept=".xlsx,.xls,.csv,.txt" style="display:none">
+                                    <input type="file" id="rcFileC" accept=".xlsx,.xls,.csv,.txt" style="display:none">
+                                    <span class="rc-muted" style="font-size:12px">离线解析，不上传；.xls 请先另存为 .xlsx 或 .csv</span>
+                                </div>
+                                <div class="rc-drop" id="rcDrop">把交割单文件拖到这里，或点上面的按钮选择</div>
+                                <div class="rc-foot" id="rcImportMsg"></div>
+                                <div id="rcPreviewBox" style="display:none;margin-top:12px">
+                                    <div class="rc-row" style="margin-bottom:8px">
+                                        <b id="rcPreviewTitle">解析预览</b>
+                                        <button type="button" class="ghost sm" id="rcToggleAll">全选</button>
+                                        <label class="rc-muted" style="font-size:12px"><input type="checkbox" id="rcFlipSign"> 翻转金额方向（默认正数=转入）</label>
+                                        <button type="button" class="sm" id="rcApplyImport">加入当前核算账户</button>
+                                        <button type="button" class="ghost sm" id="rcClearPreview">取消预览</button>
+                                    </div>
+                                    <div class="rc-row" id="rcColMapBox" style="margin:8px 0;gap:12px;display:none">
+                                        <span class="rc-muted" style="font-size:12px">列映射（自动不对时手动指定）：</span>
+                                        <span id="rcColMapAB" class="rc-row" style="gap:12px">
+                                            <label class="rc-muted" style="font-size:12px">日期 <select id="rcColDate" class="sm"></select></label>
+                                            <label class="rc-muted" style="font-size:12px">业务类别 <select id="rcColCat" class="sm"></select></label>
+                                            <label class="rc-muted" style="font-size:12px">金额 <select id="rcColAmt" class="sm"></select></label>
+                                        </span>
+                                        <span id="rcColMapC" class="rc-row" style="gap:12px;display:none">
+                                            <label class="rc-muted" style="font-size:12px">日期 <select id="rcColDateC" class="sm"></select></label>
+                                            <label class="rc-muted" style="font-size:12px">出金列 <select id="rcColOutC" class="sm"></select></label>
+                                            <label class="rc-muted" style="font-size:12px">入金列 <select id="rcColInC" class="sm"></select></label>
+                                        </span>
+                                    </div>
+                                    <div class="rc-scroll">
+                                        <table>
+                                            <thead><tr><th style="width:36px"><input type="checkbox" id="rcCheckAll" title="全选 / 全不选"></th><th>日期</th><th>业务 / 交易类别</th><th>证券名称 / 代码</th><th class="num">发生金额</th><th>判定</th></tr></thead>
+                                            <tbody id="rcPreviewBody"></tbody>
+                                        </table>
+                                    </div>
+                                    <div class="rc-foot" id="rcPreviewFoot"></div>
+                                </div>
+                            </div>
+
+                            <div class="rc-card">
+                                <h2 style="margin-top:0">2 · 出入金记录</h2>
+                                <div class="rc-row" style="margin-bottom:8px">
+                                    <button type="button" class="ghost sm" id="rcToggleFlows">出入金记录（0 笔） ▸ 展开</button>
+                                    <button type="button" class="ghost sm" id="rcAddFlow">+ 手动加一笔</button>
+                                    <span class="rc-muted" id="rcFlowSummary" style="font-size:12px"></span>
+                                </div>
+                                <div id="rcFlowListBox" style="display:none">
+                                    <div class="rc-scroll">
+                                        <table>
+                                            <thead><tr><th style="width:150px">日期</th><th>方向</th><th class="num" style="width:150px">金额（正数）</th><th style="width:180px">备注</th><th style="width:60px"></th></tr></thead>
+                                            <tbody id="rcFlowBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="rc-card">
+                            <h2 style="margin-top:0">3 · XIRR 与月度盘点对照</h2>
+                            <div class="rc-metrics" id="rcMetrics"></div>
+                            <div class="rc-foot" id="rcCalcNote"></div>
+                            <div class="rc-subblock">
+                                <div class="rc-row" style="margin-bottom:10px">
+                                    <b>分段明细</b>
+                                    <button type="button" class="sm tab on" data-rc-view="all">账户关联</button>
+                                    <button type="button" class="sm tab" data-rc-view="year">按年</button>
+                                    <button type="button" class="sm tab" data-rc-view="month">按月</button>
+                                </div>
+                                <div class="rc-scroll">
+                                    <table><tbody id="rcSegBody"></tbody></table>
+                                </div>
+                                <div class="rc-foot" id="rcSegNote"></div>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -1537,6 +1652,7 @@
     <script src="js/ledger-crypto.js"></script>
     <script src="js/fflate.min.js"></script>
     <script src="js/app.min.js"></script>
+    <script src="js/returncalc.js"></script>
     <script>
         // Register Service Worker for PWA offline support.
         // The version query bypasses any stale cached copy of sw.js, which would
@@ -1557,7 +1673,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.15').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.16').catch(() => {});
             });
         }
     </script>

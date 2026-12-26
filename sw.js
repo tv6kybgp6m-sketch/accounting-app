@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bookkeeping-v1.42.15';
+const CACHE_NAME = 'bookkeeping-v1.42.16';
 const PRECACHE = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const PRECACHE = [
   './js/ledger-crypto.js',
   './js/fflate.min.js',
   './js/app.min.js',
+  './js/returncalc.js',
   './js/xlsx.full.min.js',
   './vendor/chart.umd.min.js',
   './vendor/fontawesome/css/all.min.css',

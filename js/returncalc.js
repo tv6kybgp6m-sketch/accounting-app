@@ -1,0 +1,704 @@
+/* ============================================================
+   收益核算（v1.42.16）
+   独立视图，只读取主账本的月度盘点市值与收益，不改写 state。
+   市值 / 收益额 = 月度盘点；每笔进出的日期精度 = 导入的券商流水。
+   数据存 bk_xirr_lab_v1，与主账本 bookkeeping_app_data 分开。
+   ============================================================ */
+(function () {
+'use strict';
+
+const KEY = 'bk_xirr_lab_v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toHalf = s => String(s).replace(/[\uFF10-\uFF19]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+const num = s => {
+    let t = toHalf(s == null ? '' : s).replace(/[－—–−]/g, '-').replace(/[,，\s¥￥元]/g, '');
+    let neg = false;
+    if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+    const n = parseFloat(t);
+    if (!isFinite(n)) return NaN;
+    return neg ? -Math.abs(n) : n;
+};
+const fmt = (n, d = 2) => (n == null || !isFinite(n)) ? '—' : n.toLocaleString('zh-CN', {minimumFractionDigits:d, maximumFractionDigits:d});
+const pct = n => (n == null || !isFinite(n)) ? '—' : (n * 100).toFixed(2) + '%';
+const todayYMD = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const ym = d => String(d || '').slice(0, 7);
+const yr = d => String(d || '').slice(0, 4);
+const ymEnd = m => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+const yrEnd = y => y + '-12-31';
+const prevMonth = m => {
+    const [y, mo] = String(m || '').split('-').map(Number);
+    if (!y || !mo) return '';
+    return mo === 1 ? `${y-1}-12` : `${y}-${String(mo-1).padStart(2,'0')}`;
+};
+const FIELDS = ['startDate','startVal','endDate','endVal','flows','snapshots','ratesText','flipSign','ledgerAccountId'];
+
+/* ---------- 状态（与试验页同源，老数据自动迁移） ---------- */
+const newAcc = name => ({
+    name: name || '新账户', ledgerAccountId: '',
+    startDate:'', startVal: 0, endDate: todayYMD(), endVal: '',
+    flows: [], snapshots: [], ratesText: '', flipSign: false
+});
+function migrate(raw) {
+    raw = raw || {};
+    if (raw.accounts && Object.keys(raw.accounts).length) {
+        const accounts = {};
+        Object.keys(raw.accounts).forEach(k => {
+            accounts[k] = Object.assign(newAcc(), raw.accounts[k] || {});
+            if (!Array.isArray(accounts[k].flows)) accounts[k].flows = [];
+            if (!Array.isArray(accounts[k].snapshots)) accounts[k].snapshots = [];
+        });
+        const active = raw.active === '__total__' || accounts[raw.active] ? raw.active : Object.keys(accounts)[0];
+        return { accounts, active, view: raw.view || 'all' };
+    }
+    const a = newAcc(raw.name || '账户 1');
+    FIELDS.forEach(k => { if (raw[k] !== undefined) a[k] = raw[k]; });
+    if (!Array.isArray(a.flows)) a.flows = [];
+    if (!Array.isArray(a.snapshots)) a.snapshots = [];
+    return { accounts: { a1: a }, active: 'a1', view: raw.view || 'all' };
+}
+let rcState;
+try { rcState = migrate(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch(e) { rcState = migrate(null); }
+const cur = () => rcState.accounts[rcState.active];
+const isTotal = () => rcState.active === '__total__';
+function save() { try { localStorage.setItem(KEY, JSON.stringify(rcState)); } catch(e) {} }
+
+/* ---------- XIRR / 连乘 / 最大成本 ---------- */
+function xirr(cfs) {
+    const valid = cfs.filter(c => c.date && isFinite(c.amount) && c.amount !== 0)
+        .map(c => ({ t: Date.parse(c.date + 'T00:00:00Z') / 86400000, a: c.amount }))
+        .sort((x, y) => x.t - y.t);
+    if (valid.length < 2) return null;
+    if (valid.every(c => c.a > 0) || valid.every(c => c.a < 0)) return null;
+    const t0 = valid[0].t;
+    const npv = r => valid.reduce((s, c) => s + c.a / Math.pow(1 + r, (c.t - t0) / 365), 0);
+    let lo = -0.9999, hi = 10, flo = npv(lo), fhi = npv(hi);
+    if (!isFinite(flo) || !isFinite(fhi) || flo * fhi > 0) return null;
+    for (let i = 0; i < 200; i++) {
+        const mid = (lo + hi) / 2, fm = npv(mid);
+        if (!isFinite(fm)) break;
+        if (Math.abs(fm) < 1e-7) return mid;
+        if (flo * fm <= 0) { hi = mid; fhi = fm; } else { lo = mid; flo = fm; }
+    }
+    return (lo + hi) / 2;
+}
+function chainLinked(rates) {
+    if (!rates.length) return null;
+    return rates.reduce((acc, r) => acc * (1 + r), 1) - 1;
+}
+function maxCostBasis(v0, flows) {
+    let peak = isFinite(v0) ? v0 : 0, cum = isFinite(v0) ? v0 : 0;
+    flows.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(f => { cum += f.net; if (cum > peak) peak = cum; });
+    return peak;
+}
+function maxCostRate(v0, v1, flows) {
+    if (!isFinite(v0) || !isFinite(v1)) return null;
+    const peak = maxCostBasis(v0, flows);
+    const profit = v1 - v0 - flows.reduce((s, f) => s + f.net, 0);
+    return peak > 0 ? profit / peak : null;
+}
+
+/* ---------- 主账本只读取数 ---------- */
+function ledger() { return typeof state === 'undefined' ? null : state; }
+function ledgerAccounts() {
+    const st = ledger();
+    return (st && Array.isArray(st.accounts)) ? st.accounts.filter(a => a.kind === 'asset') : [];
+}
+function ledgerIdOf(a) {
+    if (a.ledgerAccountId && ledgerAccounts().some(x => x.id === a.ledgerAccountId)) return a.ledgerAccountId;
+    const hit = ledgerAccounts().find(x => x.name === a.name);
+    return hit ? hit.id : '';
+}
+function ledgerNameOf(id) {
+    const hit = ledgerAccounts().find(x => x.id === id);
+    return hit ? hit.name : id;
+}
+function memberOf() { const st = ledger(); return st ? st.balanceOwner : 'all'; }
+function monthValue(id, month) {
+    if (!id || !month || typeof scopedBalanceMap !== 'function') return undefined;
+    const map = scopedBalanceMap(month, memberOf());
+    return map && map[id] !== undefined ? Number(map[id]) || 0 : undefined;
+}
+function monthProfit(id, month) {
+    if (!id || !month || typeof returnsAtMonth !== 'function') return undefined;
+    const map = returnsAtMonth(month, memberOf());
+    return map && map[id] !== undefined ? Number(map[id]) || 0 : undefined;
+}
+function monthFlow(id, month) {
+    const st = ledger();
+    if (!st || !id || !month) return undefined;
+    const who = memberOf();
+    let sum = 0, known = false;
+    (st.returns || []).forEach(r => {
+        if (r.month !== month || r.accountId !== id) return;
+        if (who !== 'all' && r.member !== who) return;
+        if (r.flow === undefined || r.flow === null || r.flow === '') return;
+        sum += Number(r.flow) || 0; known = true;
+    });
+    return known ? sum : undefined;
+}
+function allLedgerMonths() {
+    const st = ledger();
+    const set = new Set();
+    if (st) {
+        (st.balances || []).forEach(b => { if (b.month) set.add(b.month); });
+        (st.returns || []).forEach(r => { if (r.month) set.add(r.month); });
+    }
+    return Array.from(set).sort();
+}
+function selectedIds() {
+    if (isTotal()) {
+        return Object.keys(rcState.accounts).map(k => ledgerIdOf(rcState.accounts[k])).filter(Boolean);
+    }
+    const id = ledgerIdOf(cur());
+    return id ? [id] : [];
+}
+function selectedFlows() {
+    if (isTotal()) {
+        const out = [];
+        Object.keys(rcState.accounts).forEach(k => {
+            const a = rcState.accounts[k];
+            if (!ledgerIdOf(a)) return;
+            a.flows.forEach(f => {
+                const net = num(f.amt) * (f.dir === 'out' ? -1 : 1);
+                if (f.date && isFinite(net) && net !== 0) out.push({ date: f.date, net });
+            });
+        });
+        return out.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    return (cur().flows || []).map(f => ({ date: f.date, net: num(f.amt) * (f.dir === 'out' ? -1 : 1) }))
+        .filter(f => f.date && isFinite(f.net) && f.net !== 0)
+        .sort((a, b) => a.date.localeCompare(b.date));
+}
+function sumMonth(ids, month, fn) {
+    let sum = 0, known = false;
+    ids.forEach(id => {
+        const v = fn(id, month);
+        if (v !== undefined) { sum += v; known = true; }
+    });
+    return known ? sum : undefined;
+}
+function tolOf(movement) {
+    if (typeof reconTolerance === 'function') return reconTolerance(Math.abs(movement));
+    return Math.max(50, Math.abs(movement) * 0.01);
+}
+
+/* ---------- 导入解析（A/B/C 三种券商表格） ---------- */
+const HEADERS_A = ['序号','交收日期','发生日期','证券代码','证券名称','交易类别','成交数量','成交均价','成交金额','发生金额','佣金','交易规费','印花税','过户费','交易市场'];
+const HEADERS_B = ['证券代码','成交日期','成交价格','成交数量','发生金额','资金余额','剩余数量','合同编号','业务名称','印花税','佣金','经手费','证管费','结算费','过户费','其他费用','币种'];
+const HEADERS_C = ['交易日期','出金','入金'];
+const FORMATS = {
+    A: { headers: HEADERS_A, label: 'A 类（15 列）', dateKeys: ['发生日期','交收日期'], catKeys: ['交易类别'], amtKeys: ['发生金额','成交金额'], nameKeys: ['证券名称','证券代码'], keyCols: ['发生日期','交易类别'] },
+    B: { headers: HEADERS_B, label: 'B 类（17 列）', dateKeys: ['成交日期'], catKeys: ['业务名称'], amtKeys: ['发生金额'], nameKeys: ['证券代码'], keyCols: ['成交日期','业务名称'] },
+    C: { headers: HEADERS_C, label: 'C 类（出入金分列）', dateKeys: ['交易日期'], catKeys: [], amtKeys: ['入金','出金'], nameKeys: [], keyCols: ['出金','入金'] }
+};
+const EXT_IN = /银证转入|银行转证券|银行转存|银证转存|转入|入金|存管转入|资金转入|银证转账.*入|转存/;
+const EXT_OUT = /银证转出|证券转银行|银行转取|银证转取|转出|出金|存管转出|资金转出|银证转账.*出|转取/;
+const EXT_ANY = /银证|银行转|转银行|转入|转出|入金|出金|转存|转取|资金划转|三方存管/;
+const normCell = c => String(c || '').replace(/\s/g, '').replace(/[*▲▼]/g, '');
+function headerHits(row, headers) { return headers.filter(h => (row || []).some(c => normCell(c) === h)).length; }
+function detectFormat(rows, prefer) {
+    let best = null, bestScore = -1, bestRow = 0;
+    for (let i = 0; i < Math.min(rows.length, 30); i++) {
+        const raw = rows[i] || [], cells = raw.map(normCell);
+        ['A','B','C'].forEach(f => {
+            const spec = FORMATS[f], other = FORMATS[f === 'A' ? 'B' : 'A'];
+            const hit = headerHits(raw, spec.headers);
+            const unique = spec.headers.filter(h => !other.headers.includes(h) && cells.includes(h)).length;
+            const keyHit = spec.keyCols.filter(k => cells.includes(k)).length;
+            const score = unique * 3 + keyHit * 4 + hit + (prefer === f ? 0.5 : 0);
+            if ((unique >= 1 || hit >= 3) && score > bestScore) { bestScore = score; best = f; bestRow = i; }
+        });
+    }
+    return best ? { fmt: best, h: bestRow, hits: headerHits(rows[bestRow], FORMATS[best].headers) }
+                : { fmt: prefer || 'A', h: 0, hits: 0 };
+}
+function colMap(header, headers) {
+    const map = {};
+    (header || []).forEach((c, i) => { const k = normCell(c); if (k) map[k] = i; });
+    return map;
+}
+function pickCol(map, exact, fuzzy) {
+    for (const k of exact) if (map[k] !== undefined) return k;
+    const keys = Object.keys(map);
+    for (const p of fuzzy) { const hit = keys.find(k => p.test(k)); if (hit) return hit; }
+    return '';
+}
+function classify(cat, amount, flip) {
+    const c = String(cat || '').trim(), sign = flip ? -1 : 1;
+    if (EXT_IN.test(c) || EXT_OUT.test(c) || EXT_ANY.test(c)) return { ext: true, amount: amount * sign };
+    return { ext: false, amount: 0 };
+}
+function decodeBytes(buf) {
+    for (const enc of ['utf-8', 'gbk']) {
+        try { return new TextDecoder(enc, {fatal: enc === 'gbk'}).decode(buf); } catch(e) {}
+    }
+    return new TextDecoder('utf-8').decode(buf);
+}
+function parseCSV(text) {
+    const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+    const sep = (lines[0] || '').includes('\t') ? '\t' : ',';
+    const rows = [];
+    for (const line of lines) {
+        const row = []; let cell = '', quoted = false;
+        for (let i = 0; i < line.length; i++) {
+            const c = line[i];
+            if (c === '"') { if (quoted && line[i+1] === '"') { cell += '"'; i++; } else quoted = !quoted; }
+            else if (c === sep && !quoted) { row.push(cell.trim()); cell = ''; }
+            else cell += c;
+        }
+        row.push(cell.trim()); rows.push(row);
+    }
+    return rows;
+}
+function parseHtmlTable(text) {
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    return Array.from(doc.getElementsByTagName('tr')).map(tr =>
+        Array.from(tr.children).map(td => (td.textContent || '').trim()));
+}
+async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('当前浏览器不支持解压 xlsx，请另存为 CSV 再导入');
+    const ds = new DecompressionStream('deflate-raw');
+    const src = new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } });
+    return new Uint8Array(await new Response(src.pipeThrough(ds)).arrayBuffer());
+}
+async function readXlsx(buf) {
+    const b = new Uint8Array(buf), dv = new DataView(buf);
+    let eocd = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('不是有效的 xlsx 文件');
+    const cnt = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
+    const entries = {}; let p = cdOff;
+    for (let i = 0; i < cnt; i++) {
+        if (dv.getUint32(p, true) !== 0x02014b50) break;
+        const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+        const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+        const loff = dv.getUint32(p + 42, true);
+        const name = decodeBytes(b.slice(p + 46, p + 46 + nlen)).replace(/\uFEFF/, '');
+        const lname = dv.getUint16(loff + 26, true), lextra = dv.getUint16(loff + 28, true);
+        const start = loff + 30 + lname + lextra;
+        const raw = b.slice(start, start + csize);
+        entries[name] = method === 0 ? raw : await inflateRaw(raw);
+        p += 46 + nlen + elen + clen;
+    }
+    const parser = new DOMParser();
+    const xml = name => parser.parseFromString(decodeBytes(entries[name]), 'application/xml');
+    let shared = [];
+    if (entries['xl/sharedStrings.xml']) {
+        shared = Array.from(xml('xl/sharedStrings.xml').getElementsByTagName('si')).map(si =>
+            Array.from(si.getElementsByTagName('t')).map(t => t.textContent || '').join(''));
+    }
+    let sheetName = 'xl/worksheets/sheet1.xml';
+    if (entries['xl/workbook.xml']) {
+        const wb = xml('xl/workbook.xml');
+        const rels = entries['xl/_rels/workbook.xml.rels'] ? xml('xl/_rels/workbook.xml.rels') : null;
+        const first = wb.getElementsByTagName('sheet')[0];
+        if (rels && first) {
+            const rel = Array.from(rels.getElementsByTagName('Relationship')).find(r => r.getAttribute('Id') === first.getAttribute('r:id'));
+            if (rel) { const t = rel.getAttribute('Target').replace(/^\/?xl\//, ''); sheetName = 'xl/' + t.replace(/^\//, ''); }
+        }
+    }
+    if (!entries[sheetName]) throw new Error('找不到工作表 ' + sheetName);
+    const doc = xml(sheetName), out = [];
+    const colIdx = ref => { const m = /^([A-Z]+)/.exec(ref || ''); if (!m) return 0; let n = 0; for (const ch of m[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+    for (const row of Array.from(doc.getElementsByTagName('row'))) {
+        const arr = [];
+        for (const c of Array.from(row.getElementsByTagName('c'))) {
+            const idx = colIdx(c.getAttribute('r')), t = c.getAttribute('t');
+            let val = '';
+            if (t === 's') { const v = c.getElementsByTagName('v')[0]; val = shared[Number(v && v.textContent)] || ''; }
+            else if (t === 'inlineStr') val = Array.from(c.getElementsByTagName('t')).map(x => x.textContent || '').join('');
+            else { const v = c.getElementsByTagName('v')[0]; val = v ? v.textContent : ''; }
+            arr[idx] = val;
+        }
+        out.push(arr);
+    }
+    return out;
+}
+function excelDate(v) {
+    if (v == null || v === '') return '';
+    const s = toHalf(String(v).trim());
+    if (/^\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}/.test(s)) {
+        const m = s.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+        return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+    }
+    if (/^\d{8}$/.test(s)) return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`;
+    if (/^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(s)) {
+        const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+        return `${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`;
+    }
+    if (/^\d{5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * 86400000).toISOString().slice(0, 10);
+    return '';
+}
+function parseRows(rows, prefer, overrides) {
+    overrides = overrides || {};
+    const det = detectFormat(rows, prefer), spec = FORMATS[det.fmt];
+    const map = colMap(rows[det.h], spec.headers);
+    const get = (r, col) => col && map[col] !== undefined && r[map[col]] !== undefined ? String(r[map[col]]).trim() : '';
+    if (det.fmt === 'C') {
+        const dateCol = overrides.date || pickCol(map, spec.dateKeys, [/日期/, /时间/]);
+        const outCol = overrides.out || pickCol(map, ['出金'], [/出金/, /转出/, /取款/]);
+        const inCol = overrides.in || pickCol(map, ['入金'], [/入金/, /转入/, /存款/]);
+        const out = [];
+        for (let i = det.h + 1; i < rows.length; i++) {
+            const r = rows[i] || [];
+            if (!r.some(c => String(c || '').trim())) continue;
+            const date = excelDate(get(r, dateCol));
+            if (!date) continue;
+            const inRaw = inCol ? num(get(r, inCol)) : NaN, outRaw = outCol ? num(get(r, outCol)) : NaN;
+            if (isFinite(inRaw) && inRaw !== 0) { const amount = Math.abs(inRaw); out.push({ date, cat: '入金', name: '', amount, ext: true, signed: amount, checked: true, fmt: 'C' }); }
+            if (isFinite(outRaw) && outRaw !== 0) { const amount = -Math.abs(outRaw); out.push({ date, cat: '出金', name: '', amount, ext: true, signed: amount, checked: true, fmt: 'C' }); }
+        }
+        out.fmt = 'C'; out.h = det.h;
+        out.header = (rows[det.h] || []).map(normCell).filter(Boolean);
+        out.cols = { dateCol, outCol, inCol };
+        out.cats = Array.from(new Set(out.map(r => r.cat).filter(Boolean)));
+        return out;
+    }
+    const dateCol = overrides.date || pickCol(map, spec.dateKeys, [/日期/, /时间/]);
+    const catCol = overrides.cat || pickCol(map, spec.catKeys, [/业务/, /类别/, /摘要/, /交易类型/, /备注/]);
+    const amtCol = overrides.amt || pickCol(map, spec.amtKeys, [/发生金额/, /金额/]);
+    const nameCol = pickCol(map, spec.nameKeys, [/证券名称/, /证券代码/, /名称/]);
+    const flip = !!cur().flipSign, out = [];
+    for (let i = det.h + 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        if (!r.some(c => String(c || '').trim())) continue;
+        const date = excelDate(get(r, dateCol)), cat = get(r, catCol), amt = num(get(r, amtCol));
+        if (!date || !isFinite(amt)) continue;
+        const j = classify(cat, amt, flip);
+        out.push({ date, cat, name: get(r, nameCol), amount: amt, ext: j.ext, signed: j.amount, checked: j.ext, fmt: det.fmt });
+    }
+    out.fmt = det.fmt; out.h = det.h;
+    out.header = (rows[det.h] || []).map(normCell).filter(Boolean);
+    out.cols = { dateCol, catCol, amtCol, nameCol };
+    out.cats = Array.from(new Set(out.map(r => r.cat).filter(Boolean)));
+    return out;
+}
+
+/* ---------- 分段计算：市值与收益取月度盘点，进出日期取导入流水 ---------- */
+function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, fallbackEnd) {
+    const mStart = ym(segStart), mEnd = ym(segEnd);
+    const prevM = prevMonth(mStart);
+    let v0 = sumMonth(ids, prevM, monthValue);
+    if (v0 === undefined && fallbackStart !== undefined && mStart === ym(fallbackStart.date || '')) v0 = fallbackStart.value;
+    let v1 = sumMonth(ids, mEnd, monthValue);
+    if (v1 === undefined && fallbackEnd !== undefined && mEnd === ym(fallbackEnd.date || '')) v1 = fallbackEnd.value;
+    const sf = flows.filter(f => f.date >= segStart && f.date <= segEnd);
+    const net = sf.reduce((s, f) => s + f.net, 0);
+    let profitLedger = 0, hasProfit = false, flowLedger = 0, hasFlow = false;
+    monthsInSeg.forEach(m => {
+        ids.forEach(id => {
+            const p = monthProfit(id, m);
+            if (p !== undefined) { profitLedger += p; hasProfit = true; }
+            const f = monthFlow(id, m);
+            if (f !== undefined) { flowLedger += f; hasFlow = true; }
+        });
+    });
+    const profitImplied = (v0 !== undefined && v1 !== undefined) ? v1 - v0 - net : null;
+    const diff = (profitImplied !== null && hasProfit) ? profitImplied - profitLedger : null;
+    const cfs = [];
+    if (v0 !== undefined && v0 !== 0) cfs.push({ date: segStart, amount: -v0 });
+    sf.forEach(f => cfs.push({ date: f.date, amount: -f.net }));
+    if (v1 !== undefined && v1 !== 0) cfs.push({ date: segEnd, amount: v1 });
+    const x = xirr(cfs);
+    const base = (v0 !== undefined && hasFlow) ? v0 + flowLedger / 2 : null;
+    const twr = (hasProfit && base !== null && base > 0) ? profitLedger / base : null;
+    return {
+        label: segStart === segEnd ? segStart : (mStart === mEnd ? mStart : segStart.slice(0,4)),
+        v0, v1, net, flowLedger, hasFlow,
+        profitLedger: hasProfit ? profitLedger : null,
+        profitImplied, diff, xirr: x, twr,
+        source: (!hasProfit ? '缺月度盘点收益' : (v0 === undefined || v1 === undefined ? '缺月度盘点余额' : '月度盘点 + 导入流水'))
+    };
+}
+function periodsOf(gran, months, ids, flows) {
+    const keys = [];
+    if (gran === 'year') {
+        months.forEach(m => { const y = yr(m); if (!keys.includes(y)) keys.push(y); });
+    } else {
+        months.forEach(m => { if (!keys.includes(m)) keys.push(m); });
+    }
+    return keys.map(k => {
+        const segStart = gran === 'year' ? k + '-01-01' : k + '-01';
+        const segEnd = gran === 'year' ? yrEnd(k) : ymEnd(k);
+        const inSeg = months.filter(m => (gran === 'year' ? yr(m) === k : m === k));
+        return buildPeriod(segStart, segEnd, inSeg, ids, flows);
+    });
+}
+function overall(months, ids, flows) {
+    if (!months.length) return null;
+    const start = months[0] + '-01', end = ymEnd(months[months.length - 1]);
+    return buildPeriod(start, end, months, ids, flows);
+}
+
+/* ---------- 渲染 ---------- */
+let previewRows = [], previewMeta = null, flowsOpen = false, built = false;
+function renderAcctBar() {
+    const ids = Object.keys(rcState.accounts);
+    let html = `<button type="button" class="rc-acctbtn total ${isTotal() ? 'on' : ''}" data-rc-acct="__total__">全部汇总</button>`;
+    ids.forEach(id => {
+        const a = rcState.accounts[id];
+        html += `<button type="button" class="rc-acctbtn ${rcState.active === id ? 'on' : ''}" data-rc-acct="${esc(id)}">${esc(a.name)}</button>`;
+    });
+    $('#rcAcctTabs').innerHTML = html;
+    $('#rcAcctOps').style.display = isTotal() ? 'none' : 'inline-flex';
+    const who = memberOf();
+    $('#rcBarNote').textContent = isTotal()
+        ? `汇总视图：合并 ${ids.length} 个核算账户的导入流水，市值与收益额取月度盘点（成员：${who}）。`
+        : `核算账户「${cur().name}」→ 关联主账本账户「${ledgerIdOf(cur()) ? ledgerNameOf(ledgerIdOf(cur())) : '未关联'}」；市值与收益额自动取月度盘点，导入流水只提供进出日期。`;
+}
+function renderLedgerSelect() {
+    const sel = $('#rcLedgerAccount');
+    const opts = ledgerAccounts().map(a => `<option value="${esc(a.id)}">${esc(a.name)}（${esc(a.group || '')}）</option>`).join('');
+    cur().ledgerAccountId = ledgerIdOf(cur());
+    sel.innerHTML = `<option value="">（按同名自动匹配）</option>` + opts;
+    sel.value = cur().ledgerAccountId || '';
+}
+function syncFlowFold() {
+    const a = isTotal() ? null : cur();
+    const flows = a ? (a.flows || []) : selectedFlows();
+    const tin = flows.reduce((s, f) => s + (f.dir === 'out' ? 0 : (num(f.amt) || 0)), 0);
+    const tout = flows.reduce((s, f) => s + (f.dir === 'out' ? (num(f.amt) || 0) : 0), 0);
+    $('#rcToggleFlows').textContent = `出入金记录（${flows.length} 笔） ${flowsOpen ? '▾ 收起' : '▸ 展开'}`;
+    $('#rcFlowSummary').textContent = flows.length ? `转入 ${fmt(tin)} · 转出 ${fmt(tout)} · 净转入 ${fmt(tin - tout)}` : '暂无记录';
+    $('#rcFlowListBox').style.display = flowsOpen ? 'block' : 'none';
+    $('#rcAddFlow').style.display = isTotal() ? 'none' : 'inline-block';
+}
+function renderFlows() {
+    if (!isTotal()) {
+        const a = cur();
+        $('#rcFlowBody').innerHTML = a.flows.length ? a.flows.map((f, i) => `<tr>
+            <td><input type="date" data-i="${i}" data-k="date" value="${esc(f.date)}"></td>
+            <td><select data-i="${i}" data-k="dir"><option value="in" ${f.dir === 'in' ? 'selected' : ''}>转入（钱进账户）</option><option value="out" ${f.dir === 'out' ? 'selected' : ''}>转出（钱回银行卡）</option></select></td>
+            <td><input class="num" style="width:140px;text-align:right" data-i="${i}" data-k="amt" value="${esc(f.amt)}"></td>
+            <td><input style="width:100%" data-i="${i}" data-k="note" value="${esc(f.note || '')}" placeholder="可选"></td>
+            <td><button type="button" class="ghost sm" data-del="${i}">删</button></td>
+        </tr>`).join('') : '<tr><td colspan="5" class="rc-muted">还没有导入流水，可导入券商表格或点「手动加一笔」</td></tr>';
+    } else {
+        $('#rcFlowBody').innerHTML = selectedFlows().length ? selectedFlows().map(f => `<tr>
+            <td>${esc(f.date)}</td><td>${f.net > 0 ? '转入' : '转出'}</td><td class="num">${fmt(Math.abs(f.net))}</td><td colspan="2" class="rc-muted">汇总视图（只读）</td>
+        </tr>`).join('') : '<tr><td colspan="5" class="rc-muted">汇总视图暂无导入流水</td></tr>';
+    }
+    syncFlowFold();
+    calc();
+}
+function renderPreview() {
+    const hasMeta = !!(previewMeta && previewMeta.header.length);
+    $('#rcPreviewBox').style.display = (previewRows.length || hasMeta) ? 'block' : 'none';
+    $('#rcPreviewTitle').textContent = `交割单预览 · ${FORMATS[previewRows.fmt || 'A'].label} · 共 ${previewRows.length} 行`;
+    if (hasMeta) {
+        const used = previewRows.cols || {};
+        const opts = sel => `<option value="">（自动）</option>` + previewMeta.header.map(h =>
+            `<option value="${esc(h)}" ${sel === h ? 'selected' : ''}>${esc(h)}</option>`).join('');
+        const isC = previewRows.fmt === 'C';
+        $('#rcColMapAB').style.display = isC ? 'none' : 'flex';
+        $('#rcColMapC').style.display = isC ? 'flex' : 'none';
+        if (isC) {
+            $('#rcColDateC').innerHTML = opts(used.dateCol);
+            $('#rcColOutC').innerHTML = opts(used.outCol);
+            $('#rcColInC').innerHTML = opts(used.inCol);
+        } else {
+            $('#rcColDate').innerHTML = opts(used.dateCol);
+            $('#rcColCat').innerHTML = opts(used.catCol);
+            $('#rcColAmt').innerHTML = opts(used.amtCol);
+        }
+        $('#rcColMapBox').style.display = 'flex';
+    } else $('#rcColMapBox').style.display = 'none';
+    $('#rcPreviewBody').innerHTML = previewRows.length ? previewRows.map((r, i) => `<tr>
+        <td><input type="checkbox" data-p="${i}" ${r.checked ? 'checked' : ''}></td>
+        <td>${esc(r.date)}</td><td>${esc(r.cat)}</td><td>${esc(r.name)}</td>
+        <td class="num">${fmt(r.amount)}</td>
+        <td><span class="rc-tag ${r.checked ? 'in' : ''}">${r.checked ? '计入现金流' : '账户内/忽略'}</span></td>
+    </tr>`).join('') : '<tr><td colspan="6" class="rc-muted">没有解析出有效记录：检查下方「列映射」是否指对了日期 / 业务类别 / 金额列</td></tr>';
+    const n = previewRows.filter(r => r.checked).length;
+    const all = $('#rcCheckAll');
+    all.checked = n === previewRows.length && n > 0;
+    all.indeterminate = n > 0 && n < previewRows.length;
+    $('#rcToggleAll').textContent = n === previewRows.length && n > 0 ? '全不选' : '全选';
+    $('#rcPreviewFoot').textContent = `已勾选 ${n} 笔外部现金流；其余为账户内买卖/分红/费用，不计入。`;
+}
+function renderMetrics(cards) {
+    $('#rcMetrics').innerHTML = cards.map(([lab, val, note, v]) =>
+        `<div class="rc-metric"><div class="rc-lab">${esc(lab)}</div><div class="rc-val ${v != null && isFinite(v) ? (v >= 0 ? 'up' : 'down') : ''}">${esc(val)}</div><div class="rc-note">${esc(note)}</div></div>`
+    ).join('');
+}
+function calc() {
+    renderAcctBar();
+    if (!isTotal()) renderLedgerSelect();
+    const ids = selectedIds(), flows = selectedFlows(), months = allLedgerMonths();
+    const filteredMonths = months.filter(m => ids.some(id =>
+        monthValue(id, m) !== undefined || monthProfit(id, m) !== undefined || monthFlow(id, m) !== undefined));
+    const ov = overall(filteredMonths, ids, flows);
+    const yearly = periodsOf('year', filteredMonths, ids, flows);
+    const monthly = periodsOf('month', filteredMonths, ids, flows);
+    const twrRates = monthly.map(s => s.twr).filter(v => v != null && isFinite(v));
+    const twr = chainLinked(twrRates);
+    const profitLedger = ov && ov.profitLedger != null ? ov.profitLedger : null;
+    const diff = ov && ov.diff != null ? ov.diff : null;
+    const tol = ov ? tolOf(Math.abs(ov.v1 || 0) + Math.abs(ov.v0 || 0) + Math.abs(ov.net || 0)) : 0;
+    const aligned = diff != null && Math.abs(diff) <= tol;
+    const diffNote = diff == null ? '需同时有月度盘点收益与余额'
+        : (aligned ? '已对齐（容差内）' : `差 ${fmt(diff)}，请到月度盘点核对`);
+    renderMetrics([
+        ['XIRR 年化（整段）', pct(ov ? ov.xirr : null), '月度盘点市值 + 导入流水日期', ov ? ov.xirr : null],
+        ['TWR 时间加权', pct(twr), `来自月度盘点，逐月连乘 ${twrRates.length} 期`, twr],
+        ['累计收益（月度盘点）', profitLedger != null ? '¥ ' + fmt(profitLedger) : '—', '与资产负债 / 月度盘点一致', profitLedger],
+        ['核对差额', diff != null ? '¥ ' + fmt(diff) : '—', diffNote, diff]
+    ]);
+    const scopeTxt = ids.length ? ids.map(ledgerNameOf).join('、') : '未关联主账本账户';
+    $('#rcCalcNote').textContent = `关联账户：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。市值与收益额取自月度盘点，导入流水只提供每笔进出的准确日期；差额只提示，不改写账本。`;
+
+    document.querySelectorAll('#view-returncalc [data-rc-view]').forEach(b => b.classList.toggle('on', b.dataset.rcView === rcState.view));
+    const body = $('#rcSegBody');
+    if (rcState.view === 'all') {
+        const rows = Object.keys(rcState.accounts).map(k => {
+            const a = rcState.accounts[k], lid = ledgerIdOf(a);
+            return `<tr><td>${esc(a.name)}</td><td>${esc(lid ? ledgerNameOf(lid) : '未关联')}</td>
+                <td class="num">${a.flows.length}</td><td class="num">${lid ? fmt(monthValue(lid, filteredMonths[filteredMonths.length - 1] || '')) : '—'}</td>
+                <td>${esc(lid ? '自动读取月度盘点' : '请在上方选择关联账户')}</td></tr>`;
+        }).join('');
+        body.innerHTML = `<tr><th>核算账户</th><th>关联主账本账户</th><th class="num">导入笔数</th><th class="num">最近月末市值</th><th>数据来源</th></tr>` + rows;
+        $('#rcSegNote').textContent = '点「按年 / 按月」查看每月、每年的 XIRR 与月度盘点收益对照。';
+        return;
+    }
+    const list = rcState.view === 'year' ? yearly : monthly;
+    body.innerHTML = '<tr><th>期间</th><th class="num">月度盘点收益</th><th class="num">按流水推算</th><th class="num">差额</th><th class="num">XIRR（年化）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
+        list.map(s => `<tr><td>${esc(s.label)}</td><td class="num">${fmt(s.profitLedger)}</td>
+            <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
+            <td class="num">${pct(s.xirr)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
+    $('#rcSegNote').textContent = '按流水推算 = 本期末市值 − 上期末市值 − 段内导入净转入；与月度盘点收益的差额只提示，不自动改数。';
+}
+
+/* ---------- 事件 ---------- */
+function switchTo(id) {
+    if (id !== '__total__' && !rcState.accounts[id]) return;
+    rcState.active = id;
+    previewRows = []; previewMeta = null; renderPreview();
+    save(); renderFlows();
+}
+async function handleFile(file, prefer) {
+    if (!file) return;
+    try {
+        const buf = await file.arrayBuffer();
+        const head = decodeBytes(buf.slice(0, 256));
+        let rows;
+        if (/^\s*<|<!doctype|<html|<table/i.test(head)) rows = parseHtmlTable(decodeBytes(buf));
+        else if (/\.csv$|\.txt$/i.test(file.name)) rows = parseCSV(decodeBytes(buf));
+        else if (/\.xlsx$/i.test(file.name)) rows = await readXlsx(buf);
+        else throw new Error('暂不支持 .xls 二进制格式，请在券商导出时选 .xlsx 或 .csv');
+        previewMeta = { rawRows: rows, prefer, header: (rows[detectFormat(rows, prefer).h] || []).map(normCell).filter(Boolean), overrides: {} };
+        previewRows = parseRows(rows, prefer, previewMeta.overrides);
+        const label = FORMATS[previewRows.fmt || 'A'].label;
+        const mismatch = prefer && previewRows.fmt && previewRows.fmt !== prefer;
+        const checked = previewRows.filter(r => r.checked).length;
+        let diag = `将导入到核算账户「${esc(cur().name)}」。`;
+        if (!previewRows.length) diag = `<span class="up">没有解析出有效记录</span>。识别到的表头：${esc(previewMeta.header.join(' / '))}；可在下方「列映射」手动指定列。`;
+        else if (!checked) diag = `<span class="up">没有自动勾选到外部现金流</span>。识别到的类别：${esc(previewRows.cats.slice(0, 15).join('、') || '无')}。`;
+        $('#rcImportMsg').innerHTML = `已读取 <b>${esc(file.name)}</b>（${mismatch ? '按实际表头识别为 ' : ''}${label}），共 ${rows.length} 行，识别 ${previewRows.length} 条，默认勾选 ${checked} 笔。${diag}`;
+        renderPreview();
+    } catch(e) {
+        $('#rcImportMsg').innerHTML = `<span class="up">导入失败：${esc(e.message || e)}</span>`;
+        previewRows = []; previewMeta = null; renderPreview();
+    }
+}
+function bind() {
+    const root = $('#view-returncalc');
+    root.addEventListener('click', e => {
+        const t = e.target;
+        const acct = t.closest('[data-rc-acct]');
+        if (acct) { switchTo(acct.dataset.rcAcct); return; }
+        const view = t.closest('[data-rc-view]');
+        if (view) { rcState.view = view.dataset.rcView; save(); calc(); return; }
+        if (t.id === 'rcNewAcct') {
+            const name = prompt('新核算账户名称', '账户 ' + (Object.keys(rcState.accounts).length + 1));
+            if (name == null) return;
+            const id = 'a' + Date.now().toString(36);
+            rcState.accounts[id] = newAcc(String(name).trim() || '新账户');
+            switchTo(id); return;
+        }
+        if (t.id === 'rcRenameAcct') {
+            if (isTotal()) return;
+            const name = prompt('修改核算账户名称', cur().name);
+            if (name == null) return;
+            cur().name = String(name).trim() || cur().name;
+            save(); renderFlows(); return;
+        }
+        if (t.id === 'rcDelAcct') {
+            if (isTotal()) return;
+            if (!confirm(`删除核算账户「${cur().name}」的导入流水？不会改动主账本数据。`)) return;
+            delete rcState.accounts[rcState.active];
+            if (!Object.keys(rcState.accounts).length) rcState.accounts.a1 = newAcc('账户 1');
+            rcState.active = Object.keys(rcState.accounts)[0];
+            previewRows = []; previewMeta = null; renderPreview();
+            save(); renderFlows(); return;
+        }
+        if (t.id === 'rcToggleFlows') { flowsOpen = !flowsOpen; syncFlowFold(); return; }
+        if (t.id === 'rcAddFlow') { if (!isTotal()) { cur().flows.push({ date: todayYMD(), dir: 'in', amt: '', note: '' }); save(); renderFlows(); } return; }
+        if (t.dataset.del !== undefined) { cur().flows.splice(Number(t.dataset.del), 1); save(); renderFlows(); return; }
+        if (t.id === 'rcPickA') { $('#rcFileA').click(); return; }
+        if (t.id === 'rcPickB') { $('#rcFileB').click(); return; }
+        if (t.id === 'rcPickC') { $('#rcFileC').click(); return; }
+        if (t.id === 'rcToggleAll') { setAllPreview(!previewRows.every(r => r.checked)); return; }
+        if (t.id === 'rcApplyImport') {
+            const chosen = previewRows.filter(r => r.checked);
+            if (!chosen.length) { $('#rcImportMsg').textContent = '没有勾选任何行。'; return; }
+            const a = cur();
+            chosen.forEach(r => {
+                const amt = classify(r.cat, r.amount, a.flipSign).amount;
+                if (amt === 0) return;
+                a.flows.push({ date: r.date, dir: amt > 0 ? 'in' : 'out', amt: Math.abs(amt), note: r.cat || '导入' });
+            });
+            a.flows.sort((x, y) => x.date.localeCompare(y.date));
+            save(); renderFlows();
+            $('#rcImportMsg').textContent = `已向「${a.name}」加入 ${chosen.length} 笔外部现金流。`;
+            previewRows = []; previewMeta = null; renderPreview(); return;
+        }
+        if (t.id === 'rcClearPreview') { previewRows = []; previewMeta = null; renderPreview(); $('#rcImportMsg').textContent = ''; return; }
+    });
+    root.addEventListener('change', e => {
+        const t = e.target;
+        if (t.id === 'rcFileA' || t.id === 'rcFileB' || t.id === 'rcFileC') {
+            handleFile(t.files[0], t.id.slice(-1)); t.value = ''; return;
+        }
+        if (t.id === 'rcLedgerAccount') { if (!isTotal()) { cur().ledgerAccountId = t.value; save(); calc(); } return; }
+        if (t.id === 'rcFlipSign') { if (!isTotal()) { cur().flipSign = t.checked; save(); } return; }
+        if (t.dataset.p !== undefined && t.type === 'checkbox') { previewRows[Number(t.dataset.p)].checked = t.checked; renderPreview(); return; }
+        if (t.id === 'rcCheckAll') { setAllPreview(!previewRows.every(r => r.checked)); return; }
+        if (['rcColDate','rcColCat','rcColAmt','rcColDateC','rcColOutC','rcColInC'].includes(t.id)) {
+            if (!previewMeta) return;
+            const k = (t.id === 'rcColDate' || t.id === 'rcColDateC') ? 'date'
+                : t.id === 'rcColCat' ? 'cat' : t.id === 'rcColAmt' ? 'amt'
+                : t.id === 'rcColOutC' ? 'out' : 'in';
+            previewMeta.overrides[k] = t.value;
+            previewRows = parseRows(previewMeta.rawRows, previewMeta.prefer, previewMeta.overrides);
+            renderPreview(); return;
+        }
+        if (t.dataset.i !== undefined && t.dataset.k) {
+            cur().flows[Number(t.dataset.i)][t.dataset.k] = t.value; save(); renderFlows();
+        }
+    });
+    root.addEventListener('input', e => {
+        const t = e.target;
+        if (t.dataset.i !== undefined && t.dataset.k) {
+            cur().flows[Number(t.dataset.i)][t.dataset.k] = t.value; save(); calc();
+        }
+    });
+    const drop = $('#rcDrop');
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); handleFile(e.dataTransfer.files[0]); });
+}
+function setAllPreview(checked) { previewRows.forEach(r => { r.checked = checked; }); renderPreview(); }
+function render() {
+    if (!built) { bind(); built = true; }
+    renderFlows();
+}
+
+window.ReturnCalc = {
+    render,
+    // 供自动化测试用（不暴露真实账本数据）
+    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall }
+};
+})();

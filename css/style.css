@@ -7018,3 +7018,43 @@ body.native-shell .view { padding-top: 8px; }
     margin-left: auto; padding: 1px 5px; border-radius: 4px;
     border: 1px solid var(--border); font-size: 11px; color: var(--text-muted);
 }
+
+/* ===== v1.42.16：收益核算页（导入券商出入金流水 + XIRR 与月度盘点对照） ===== */
+#view-returncalc .rc-wrap { max-width: 1180px; }
+#view-returncalc .rc-card {
+    background: var(--bg-content); border: 1px solid var(--border);
+    border-radius: var(--border-radius-lg, 12px); padding: 16px 18px; margin-bottom: 16px;
+}
+#view-returncalc .rc-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#view-returncalc .rc-muted { color: var(--text-muted); }
+#view-returncalc .rc-foot { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+#view-returncalc .rc-notice {
+    background: var(--bg-secondary, var(--bg-hover)); border-radius: 8px;
+    padding: 10px 14px; font-size: 13px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.7;
+}
+#view-returncalc .rc-drop {
+    border: 1.5px dashed var(--border); border-radius: 10px; padding: 16px;
+    text-align: center; color: var(--text-muted); font-size: 13px;
+}
+#view-returncalc .rc-drop.over { border-color: var(--accent); color: var(--accent); }
+#view-returncalc .rc-scroll { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+#view-returncalc .rc-scroll table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#view-returncalc .rc-scroll th, #view-returncalc .rc-scroll td {
+    padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle;
+}
+#view-returncalc .rc-scroll th { position: sticky; top: 0; background: var(--bg-content); color: var(--text-muted); font-weight: 500; white-space: nowrap; z-index: 1; }
+#view-returncalc .rc-scroll td.num, #view-returncalc .rc-scroll th.num { text-align: right; font-variant-numeric: tabular-nums; }
+#view-returncalc .rc-tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; background: var(--bg-hover); color: var(--text-muted); }
+#view-returncalc .rc-tag.in { background: var(--warn-bg, #fff7e6); color: var(--warn, #b45309); }
+#view-returncalc .rc-acctbtn { background: var(--bg-hover); color: var(--text-muted); border: 0; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+#view-returncalc .rc-acctbtn.on { background: var(--accent); color: #fff; }
+#view-returncalc .rc-acctbtn.total { font-weight: 600; }
+#view-returncalc .rc-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+#view-returncalc .rc-metric { background: var(--bg-hover); border-radius: 10px; padding: 12px 14px; }
+#view-returncalc .rc-metric .rc-lab { font-size: 12px; color: var(--text-muted); }
+#view-returncalc .rc-metric .rc-val { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+#view-returncalc .rc-metric .rc-note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+#view-returncalc .rc-subblock { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
+#view-returncalc button.tab { background: var(--bg-hover); color: var(--text-muted); }
+#view-returncalc button.tab.on { background: var(--accent); color: #fff; }
+#view-returncalc input, #view-returncalc select { font-variant-numeric: tabular-nums; }
