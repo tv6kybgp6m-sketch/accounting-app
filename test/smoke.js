@@ -5403,8 +5403,8 @@ async function run() {
                 html95.indexOf('id="rcTrendChart"') > 0 &&
                 html95.indexOf('data-rc-chart-metric="rate"') > 0 &&
                 html95.indexOf('data-rc-chart-metric="amount"') > 0);
-            ok('JS v1.42.18：总收益 XIRR 按整段天数复利折算',
-                js95.indexOf('Math.pow(1 + x, days / 365) - 1') > 0 &&
+            ok('JS v1.42.18：总收益 XIRR 按整段天数复利折算（v1.42.23 起改用日对数收益 periodReturn(rho, days)）',
+                js95.indexOf('const xirrTotal = periodReturn(rho, days);') > 0 &&
                 js95.indexOf("['总收益 XIRR 收益率'") > 0 &&
                 js95.indexOf('xirrTotal') > 0);
             ok('JS v1.42.18：折线图复用投资收益页配色与十字准星，缺本金断线',
@@ -5486,8 +5486,38 @@ async function run() {
                 js99.indexOf('const st = monthStat(ids, m);') > 0 && js99.indexOf('if (st.rate !== null && isFinite(st.rate)) twrRates.push(st.rate);') > 0);
             ok('JS v1.42.22：整段期初默认 0；无导入流水时保留从第二个月起算的回退',
                 js99.indexOf('if (v0 === undefined) v0 = 0;') > 0 &&
-                js99.indexOf("const list = (!prevKnown && !hasImported && months.length > 1) ? months.slice(1) : months;") > 0);
+                js99.indexOf("if (!prevKnown && !hasImported && months.length > 1) {") > 0 &&
+                js99.indexOf('const list = months.slice(1);') > 0);
             ok('JS v1.42.22：说明写明缺月按 0、当年截到最新月', js99.indexOf('缺某月余额按 0 算') > 0 && js99.indexOf('当年还没走完时，期末取最新有记录的月份') > 0);
+        }
+
+        stage = 'stage 100：收益核算复查修复（v1.42.23）';
+        console.log('\n--- stage 100：收益核算复查修复（v1.42.23） ---');
+        {
+            const js100 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('JS v1.42.23：XIRR 改为日对数增长求根（irrDaily），不再用 [-0.9999, 10] 年化区间',
+                js100.indexOf('function irrDaily(cfs)') > 0 &&
+                js100.indexOf('let lo = best[0], hi = best[1], flo = best[2];') > 0 &&
+                js100.indexOf('Math.pow(1 + r, (c.t - t0) / 365)') < 0 &&
+                js100.indexOf('let lo = -0.9999, hi = 10') < 0);
+            ok('JS v1.42.23：清仓亏光（只有流出）返回 -100%，本期收益用 periodReturn(rho, days)',
+                js100.indexOf('if (valid.every(c => c.a < 0)) return -Infinity;') > 0 &&
+                js100.indexOf('function periodReturn(rho, days)') > 0 &&
+                js100.indexOf('const xirrTotal = periodReturn(rho, days);') > 0);
+            ok('JS v1.42.23：整段汇总无流水回退只回退 XIRR，累计收益/核对差额按整段含首月',
+                js100.indexOf('const full = buildPeriod(segStart, segEnd, months, ids, flows, undefined, undefined, lm);') > 0 &&
+                js100.indexOf('Object.assign({}, full, { xirr: ref.xirr, xirrTotal: ref.xirrTotal })') > 0);
+            ok('JS v1.42.23：全部汇总按主账本账户去重（seen Set）',
+                js100.indexOf('const seen = new Set();') > 0 &&
+                js100.indexOf('return Array.from(seen);') > 0);
+            ok('JS v1.42.23：翻转方向复选框随当前核算账户同步',
+                js100.indexOf("if (flip) flip.checked = isTotal() ? false : !!cur().flipSign;") > 0);
+            ok('JS v1.42.23：手动加一笔自动展开出入金列表',
+                js100.indexOf("flowsOpen = true; save(); renderFlows();") > 0);
+            ok('JS v1.42.23：删除核算账户确认文案改为删除账户',
+                js100.indexOf('该账户导入的流水会一起删除，不会改动主账本数据。') > 0);
+            const html100 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').replace(/\.min\.js/g, '');
+            ok('JS v1.42.23：八处版本号已升到 1.42.23', html100.indexOf('sw.js?v=1.42.23') > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

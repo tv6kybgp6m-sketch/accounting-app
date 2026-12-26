@@ -64,23 +64,54 @@ const isTotal = () => rcState.active === '__total__';
 function save() { try { localStorage.setItem(KEY, JSON.stringify(rcState)); } catch(e) {} }
 
 /* ---------- XIRR / 连乘 / 最大成本 ---------- */
-function xirr(cfs) {
+// 解「日对数增长率」rho：NPV(rho) = Σ 金额 × e^(-rho·天数) = 0。
+// 不直接在年化速率上二分：一个月 +30% 年化就超过 1000%、-60% 年化早跌破 -100%，
+// 旧区间 [-0.9999, 10] 会把这种月份误判成无解，XIRR（本期）显示 —。
+function irrDaily(cfs) {
     const valid = cfs.filter(c => c.date && isFinite(c.amount) && c.amount !== 0)
         .map(c => ({ t: Date.parse(c.date + 'T00:00:00Z') / 86400000, a: c.amount }))
         .sort((x, y) => x.t - y.t);
-    if (valid.length < 2) return null;
-    if (valid.every(c => c.a > 0) || valid.every(c => c.a < 0)) return null;
+    if (!valid.length || valid.every(c => c.a > 0)) return null;
+    if (valid.every(c => c.a < 0)) return -Infinity;   // 只投进、没有期末收回 → 本金亏光 -100%
     const t0 = valid[0].t;
-    const npv = r => valid.reduce((s, c) => s + c.a / Math.pow(1 + r, (c.t - t0) / 365), 0);
-    let lo = -0.9999, hi = 10, flo = npv(lo), fhi = npv(hi);
-    if (!isFinite(flo) || !isFinite(fhi) || flo * fhi > 0) return null;
-    for (let i = 0; i < 200; i++) {
+    const npv = rho => {
+        let emax = -Infinity;
+        const exps = valid.map(c => -rho * (c.t - t0));
+        for (const e of exps) if (e > emax) emax = e;
+        let s = 0;
+        for (let i = 0; i < valid.length; i++) s += valid[i].a * Math.exp(exps[i] - emax);
+        return s;   // 与真实 NPV 同号（已按最大指数缩放，不会上溢/下溢）
+    };
+    // rho ∈ [-10, 10] 覆盖一天跌 99.995% 到一天涨 2 万倍的任意期间收益；
+    // 多解时取离 0 最近的变号区间（常规现金流只有一个解）
+    let best = null;
+    for (let k = -40; k < 40; k++) {
+        const a = k * 0.25, b = a + 0.25, fa = npv(a), fb = npv(b);
+        if (!isFinite(fa) || !isFinite(fb)) continue;
+        if (fa === 0) return a;
+        if (fa * fb < 0 && (!best || Math.abs(a + b) < Math.abs(best[0] + best[1]))) best = [a, b, fa];
+    }
+    if (!best) return null;
+    let lo = best[0], hi = best[1], flo = best[2];
+    for (let i = 0; i < 120; i++) {
         const mid = (lo + hi) / 2, fm = npv(mid);
-        if (!isFinite(fm)) break;
-        if (Math.abs(fm) < 1e-7) return mid;
-        if (flo * fm <= 0) { hi = mid; fhi = fm; } else { lo = mid; flo = fm; }
+        if (mid === lo || mid === hi) break;
+        if (flo * fm <= 0) hi = mid; else { lo = mid; flo = fm; }
     }
     return (lo + hi) / 2;
+}
+function periodReturn(rho, days) {
+    if (rho == null || rho === null || !(days > 0)) return null;
+    if (rho === -Infinity) return -1;
+    const v = Math.exp(rho * days) - 1;
+    return isFinite(v) ? v : null;
+}
+function xirr(cfs) {
+    const rho = irrDaily(cfs);
+    if (rho == null) return null;
+    if (rho === -Infinity) return -1;
+    const x = Math.exp(rho * 365) - 1;
+    return isFinite(x) ? x : null;
 }
 function chainLinked(rates) {
     if (!rates.length) return null;
@@ -148,7 +179,10 @@ function allLedgerMonths() {
 }
 function selectedIds() {
     if (isTotal()) {
-        return Object.keys(rcState.accounts).map(k => ledgerIdOf(rcState.accounts[k])).filter(Boolean);
+        // 两个核算账户可能关联到同一个主账本账户：汇总时去重，避免余额和收益被算两遍
+        const seen = new Set();
+        Object.keys(rcState.accounts).forEach(k => { const id = ledgerIdOf(rcState.accounts[k]); if (id) seen.add(id); });
+        return Array.from(seen);
     }
     const id = ledgerIdOf(cur());
     return id ? [id] : [];
@@ -441,10 +475,12 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
     if (v0 !== 0) cfs.push({ date: segStart, amount: -v0 });
     sf.forEach(f => cfs.push({ date: f.date, amount: -f.net }));
     if (v1 !== 0) cfs.push({ date: effEnd, amount: v1 });
-    const x = xirr(cfs);
-    // 总收益 XIRR 收益率：把年化按整段实际天数复利折算，不年化
+    const rho = irrDaily(cfs);
+    const xRaw = rho == null ? null : (rho === -Infinity ? -1 : Math.exp(rho * 365) - 1);
+    const x = (xRaw != null && isFinite(xRaw)) ? xRaw : null;
+    // 总收益 XIRR 收益率：把年化按整段实际天数复利折算，不年化（用日对数收益直接算，避免年化中间值溢出/精度丢失）
     const days = (Date.parse(effEnd + 'T00:00:00Z') - Date.parse(segStart + 'T00:00:00Z')) / 86400000;
-    const xirrTotal = (x !== null && isFinite(x) && days > 0) ? Math.pow(1 + x, days / 365) - 1 : null;
+    const xirrTotal = periodReturn(rho, days);
     // TWR：逐月 (1+r) 连乘（与投资收益页「今年累计 / 投资以来累计」同口径）。
     // 月 / 年 / 整段都用连乘，不再拿「整段利润 ÷ 整段平均本金」糊一个年度数，
     // 那样大额进出会把年度 TWR 拉成负数甚至超过 -100%。
@@ -481,15 +517,21 @@ function periodsOf(gran, months, ids, flows, latestMonth) {
 }
 function overall(months, ids, flows, latestMonth) {
     if (!months.length) return null;
-    // 期初缺（账户首月 / 清仓后重新入金）默认按 0 起算，整段从第一个有记录的月份开始。
-    // 例外：还没导入任何券商流水时，0 起点会让 XIRR 无解 —— 这时沿用老办法，
-    // 从第二个月起算（以首月末余额当作期初），至少能按月度盘点给个参考。
+    const lm = latestMonth || months[months.length - 1] || '';
     const prevKnown = sumMonth(ids, prevMonth(months[0]), monthValue) !== undefined;
     const segLo = months[0] + '-01', segHi = ymEnd(months[months.length - 1]);
     const hasImported = flows.some(f => f.date >= segLo && f.date <= segHi);
-    const list = (!prevKnown && !hasImported && months.length > 1) ? months.slice(1) : months;
-    const start = list[0] + '-01', end = ymEnd(list[list.length - 1]);
-    return buildPeriod(start, end, list, ids, flows, undefined, undefined, latestMonth || months[months.length - 1] || '');
+    const segStart = months[0] + '-01', segEnd = ymEnd(months[months.length - 1]);
+    const full = buildPeriod(segStart, segEnd, months, ids, flows, undefined, undefined, lm);
+    // 还没导入任何流水、又没有上月末余额时：0 起点只有一笔期末流入，XIRR 无解。
+    // 这时 XIRR 仍沿用「从第二个月起算、以首月末余额为期初」的老办法给个参考；
+    // 但累计收益 / 核对差额 / 期初期末仍按整段（含首月）算，不能被 XIRR 的回退带着丢一个月。
+    if (!prevKnown && !hasImported && months.length > 1) {
+        const list = months.slice(1);
+        const ref = buildPeriod(list[0] + '-01', ymEnd(list[list.length - 1]), list, ids, flows, undefined, undefined, lm);
+        return Object.assign({}, full, { xirr: ref.xirr, xirrTotal: ref.xirrTotal });
+    }
+    return full;
 }
 
 /* ---------- 渲染 ---------- */
@@ -511,6 +553,9 @@ function renderAcctBar() {
     $('#rcBarNote').textContent = isTotal()
         ? `汇总视图：合并 ${ids.length} 个核算账户的导入流水，市值与收益额取月度盘点（成员：${who}）。`
         : `核算账户「${cur().name}」→ 关联主账本账户「${ledgerIdOf(cur()) ? ledgerNameOf(ledgerIdOf(cur())) : '未关联'}」；市值与收益额自动取月度盘点，导入流水只提供进出日期。`;
+    // 翻转方向是每个核算账户各自保存的：切账户 / 重新进入时同步复选框，免得显示和实际导入方向相反
+    const flip = $('#rcFlipSign');
+    if (flip) flip.checked = isTotal() ? false : !!cur().flipSign;
 }
 function renderLedgerSelect() {
     const sel = $('#rcLedgerAccount');
@@ -781,7 +826,7 @@ function bind() {
         }
         if (t.id === 'rcDelAcct') {
             if (isTotal()) return;
-            if (!confirm(`删除核算账户「${cur().name}」的导入流水？不会改动主账本数据。`)) return;
+            if (!confirm(`删除核算账户「${cur().name}」？该账户导入的流水会一起删除，不会改动主账本数据。`)) return;
             delete rcState.accounts[rcState.active];
             if (!Object.keys(rcState.accounts).length) rcState.accounts.a1 = newAcc('账户 1');
             rcState.active = Object.keys(rcState.accounts)[0];
@@ -789,7 +834,7 @@ function bind() {
             save(); renderFlows(); return;
         }
         if (t.id === 'rcToggleFlows') { flowsOpen = !flowsOpen; syncFlowFold(); return; }
-        if (t.id === 'rcAddFlow') { if (!isTotal()) { cur().flows.push({ date: todayYMD(), dir: 'in', amt: '', note: '' }); save(); renderFlows(); } return; }
+        if (t.id === 'rcAddFlow') { if (!isTotal()) { cur().flows.push({ date: todayYMD(), dir: 'in', amt: '', note: '' }); flowsOpen = true; save(); renderFlows(); } return; }
         if (t.dataset.del !== undefined) { cur().flows.splice(Number(t.dataset.del), 1); save(); renderFlows(); return; }
         if (t.id === 'rcPickA') { $('#rcFileA').click(); return; }
         if (t.id === 'rcPickB') { $('#rcFileB').click(); return; }

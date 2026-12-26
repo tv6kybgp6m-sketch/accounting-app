@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bookkeeping-v1.42.22';
+const CACHE_NAME = 'bookkeeping-v1.42.23';
 const PRECACHE = [
   './',
   './index.html',
