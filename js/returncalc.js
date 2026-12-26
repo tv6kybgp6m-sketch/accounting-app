@@ -409,14 +409,22 @@ function monthStat(ids, m) {
 function monthRate(ids, m) { return monthStat(ids, m).rate; }
 
 /* ---------- 分段计算：市值与收益取月度盘点，进出日期取导入流水 ---------- */
-function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, fallbackEnd) {
+// 余额口径：用户在资产负债里「是 0 就不记」→ 月度盘点里没有某个月的余额 = 那月为 0。
+//  · 期初缺（账户首月、清仓后重新入金）：默认按 0 起算，不必手填起始资金；
+//  · 期末缺：月份已过去（≤ 最新有数据的月份）也按 0；但「当年还没走完」不能当 0，
+//    截到最新有记录的月份为止，免得把进行中的一年算成暴跌。
+function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, fallbackEnd, latestMonth) {
     const mStart = ym(segStart), mEnd = ym(segEnd);
     const prevM = prevMonth(mStart);
     let v0 = sumMonth(ids, prevM, monthValue);
     if (v0 === undefined && fallbackStart !== undefined && mStart === ym(fallbackStart.date || '')) v0 = fallbackStart.value;
-    let v1 = sumMonth(ids, mEnd, monthValue);
-    if (v1 === undefined && fallbackEnd !== undefined && mEnd === ym(fallbackEnd.date || '')) v1 = fallbackEnd.value;
-    const sf = flows.filter(f => f.date >= segStart && f.date <= segEnd);
+    if (v0 === undefined) v0 = 0;
+    const effEnd = (latestMonth && mEnd > latestMonth) ? ymEnd(latestMonth) : segEnd;
+    const mEndEff = ym(effEnd);
+    let v1 = sumMonth(ids, mEndEff, monthValue);
+    if (v1 === undefined && fallbackEnd !== undefined && mEndEff === ym(fallbackEnd.date || '')) v1 = fallbackEnd.value;
+    if (v1 === undefined) v1 = 0;
+    const sf = flows.filter(f => f.date >= segStart && f.date <= effEnd);
     const net = sf.reduce((s, f) => s + f.net, 0);
     let profitLedger = 0, hasProfit = false, flowLedger = 0, hasFlow = false;
     monthsInSeg.forEach(m => {
@@ -427,15 +435,15 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
             if (f !== undefined) { flowLedger += f; hasFlow = true; }
         });
     });
-    const profitImplied = (v0 !== undefined && v1 !== undefined) ? v1 - v0 - net : null;
-    const diff = (profitImplied !== null && hasProfit) ? profitImplied - profitLedger : null;
+    const profitImplied = v1 - v0 - net;
+    const diff = hasProfit ? profitImplied - profitLedger : null;
     const cfs = [];
-    if (v0 !== undefined && v0 !== 0) cfs.push({ date: segStart, amount: -v0 });
+    if (v0 !== 0) cfs.push({ date: segStart, amount: -v0 });
     sf.forEach(f => cfs.push({ date: f.date, amount: -f.net }));
-    if (v1 !== undefined && v1 !== 0) cfs.push({ date: segEnd, amount: v1 });
+    if (v1 !== 0) cfs.push({ date: effEnd, amount: v1 });
     const x = xirr(cfs);
     // 总收益 XIRR 收益率：把年化按整段实际天数复利折算，不年化
-    const days = (Date.parse(segEnd + 'T00:00:00Z') - Date.parse(segStart + 'T00:00:00Z')) / 86400000;
+    const days = (Date.parse(effEnd + 'T00:00:00Z') - Date.parse(segStart + 'T00:00:00Z')) / 86400000;
     const xirrTotal = (x !== null && isFinite(x) && days > 0) ? Math.pow(1 + x, days / 365) - 1 : null;
     // TWR：逐月 (1+r) 连乘（与投资收益页「今年累计 / 投资以来累计」同口径）。
     // 月 / 年 / 整段都用连乘，不再拿「整段利润 ÷ 整段平均本金」糊一个年度数，
@@ -453,32 +461,35 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
         v0, v1, net, flowLedger, hasFlow,
         profitLedger: hasProfit ? profitLedger : null,
         profitImplied, diff, xirr: x, xirrTotal, twr, twrMonths: twrRates.length, noProfitBase,
-        source: (!hasProfit ? '缺月度盘点收益' : (v0 === undefined || v1 === undefined ? '缺月度盘点余额' : '月度盘点 + 导入流水'))
+        source: (!hasProfit ? '缺月度盘点收益' : '月度盘点 + 导入流水')
     };
 }
-function periodsOf(gran, months, ids, flows) {
+function periodsOf(gran, months, ids, flows, latestMonth) {
     const keys = [];
     if (gran === 'year') {
         months.forEach(m => { const y = yr(m); if (!keys.includes(y)) keys.push(y); });
     } else {
         months.forEach(m => { if (!keys.includes(m)) keys.push(m); });
     }
+    const lm = latestMonth || months[months.length - 1] || '';
     return keys.map(k => {
         const segStart = gran === 'year' ? k + '-01-01' : k + '-01';
         const segEnd = gran === 'year' ? yrEnd(k) : ymEnd(k);
         const inSeg = months.filter(m => (gran === 'year' ? yr(m) === k : m === k));
-        return buildPeriod(segStart, segEnd, inSeg, ids, flows);
+        return buildPeriod(segStart, segEnd, inSeg, ids, flows, undefined, undefined, lm);
     });
 }
-function overall(months, ids, flows) {
+function overall(months, ids, flows, latestMonth) {
     if (!months.length) return null;
-    // 整段期初取「最早一个有余额月份的上月末」；若最早月之前没有余额，
-    // 就从第二个月起算（以上月余额为期初），避免整段 XIRR 因缺期初恒为 null
-    const hasPrev = sumMonth(ids, prevMonth(months[0]), monthValue) !== undefined;
-    const startMonth = hasPrev ? months[0] : months[1];
-    if (!startMonth) return null;
-    const start = startMonth + '-01', end = ymEnd(months[months.length - 1]);
-    return buildPeriod(start, end, months.filter(m => m >= startMonth), ids, flows);
+    // 期初缺（账户首月 / 清仓后重新入金）默认按 0 起算，整段从第一个有记录的月份开始。
+    // 例外：还没导入任何券商流水时，0 起点会让 XIRR 无解 —— 这时沿用老办法，
+    // 从第二个月起算（以首月末余额当作期初），至少能按月度盘点给个参考。
+    const prevKnown = sumMonth(ids, prevMonth(months[0]), monthValue) !== undefined;
+    const segLo = months[0] + '-01', segHi = ymEnd(months[months.length - 1]);
+    const hasImported = flows.some(f => f.date >= segLo && f.date <= segHi);
+    const list = (!prevKnown && !hasImported && months.length > 1) ? months.slice(1) : months;
+    const start = list[0] + '-01', end = ymEnd(list[list.length - 1]);
+    return buildPeriod(start, end, list, ids, flows, undefined, undefined, latestMonth || months[months.length - 1] || '');
 }
 
 /* ---------- 渲染 ---------- */
@@ -664,9 +675,10 @@ function calc() {
     const ids = selectedIds(), flows = selectedFlows(), months = allLedgerMonths();
     const filteredMonths = months.filter(m => ids.some(id =>
         monthValue(id, m) !== undefined || monthProfit(id, m) !== undefined || monthFlow(id, m) !== undefined));
-    const ov = overall(filteredMonths, ids, flows);
-    const yearly = periodsOf('year', filteredMonths, ids, flows);
-    const monthly = periodsOf('month', filteredMonths, ids, flows);
+    const latestMonth = filteredMonths.length ? filteredMonths[filteredMonths.length - 1] : '';
+    const ov = overall(filteredMonths, ids, flows, latestMonth);
+    const yearly = periodsOf('year', filteredMonths, ids, flows, latestMonth);
+    const monthly = periodsOf('month', filteredMonths, ids, flows, latestMonth);
     const twrRates = monthly.map(s => s.twr).filter(v => v != null && isFinite(v));
     const twr = chainLinked(twrRates);
     const profitLedger = ov && ov.profitLedger != null ? ov.profitLedger : null;
@@ -708,7 +720,7 @@ function calc() {
             <td class="num">${fmt(s.profitLedger)}</td>
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
             <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
-    $('#rcSegNote').textContent = '期初 / 期末总资产 = 月度盘点里对应月末的余额合计；净入金（盘点）= 月度盘点里填的净入金（没填显示 —），可用来核对「期末 − 期初 − 净入金 = 收益」。按流水推算用的是导入的券商出入金：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
+    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。按流水推算用的是导入的券商出入金：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
 }
 
 /* ---------- 事件 ---------- */

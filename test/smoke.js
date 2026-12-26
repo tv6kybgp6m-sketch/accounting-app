@@ -5469,7 +5469,25 @@ async function run() {
                 js98.indexOf('${s.hasFlow ? fmt(s.flowLedger) : \'—\'}') > 0);
             ok('JS v1.42.21：说明写明「期末 − 期初 − 净入金 = 收益」且只读月度盘点',
                 js98.indexOf('期末 − 期初 − 净入金 = 收益') > 0 &&
-                js98.indexOf('期初 / 期末总资产 = 月度盘点里对应月末的余额合计') > 0);
+                js98.indexOf('期初 / 期末总资产 = 对应月末的盘点余额合计') > 0);
+        }
+
+        stage = 'stage 99：缺月余额按 0 起算（v1.42.22）';
+        console.log('\n--- stage 99：缺月余额按 0 起算（v1.42.22） ---');
+        {
+            const js99 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('JS v1.42.22：期初 / 期末缺余额默认 0，不再留空',
+                js99.indexOf('if (v0 === undefined) v0 = 0;') > 0 &&
+                js99.indexOf('if (v1 === undefined) v1 = 0;') > 0 &&
+                js99.indexOf('const profitImplied = v1 - v0 - net;') > 0 &&
+                js99.indexOf('(v0 !== undefined && v1 !== undefined) ? v1 - v0 - net : null') < 0);
+            ok('JS v1.42.22：当年未走完截到最新有记录月（effEnd），已过年份缺 12 月按 0',
+                js99.indexOf("const effEnd = (latestMonth && mEnd > latestMonth) ? ymEnd(latestMonth) : segEnd;") > 0 &&
+                js99.indexOf('const st = monthStat(ids, m);') > 0 && js99.indexOf('if (st.rate !== null && isFinite(st.rate)) twrRates.push(st.rate);') > 0);
+            ok('JS v1.42.22：整段期初默认 0；无导入流水时保留从第二个月起算的回退',
+                js99.indexOf('if (v0 === undefined) v0 = 0;') > 0 &&
+                js99.indexOf("const list = (!prevKnown && !hasImported && months.length > 1) ? months.slice(1) : months;") > 0);
+            ok('JS v1.42.22：说明写明缺月按 0、当年截到最新月', js99.indexOf('缺某月余额按 0 算') > 0 && js99.indexOf('当年还没走完时，期末取最新有记录的月份') > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
