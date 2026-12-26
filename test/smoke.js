@@ -5419,6 +5419,26 @@ async function run() {
                 css95.indexOf('#view-returncalc .rc-metric:first-child { background: var(--accent-light);') > 0);
         }
 
+        stage = 'stage 96：收益核算 TWR 口径对齐投资收益页（v1.42.19）';
+        console.log('\n--- stage 96：收益核算 TWR 口径对齐投资收益页（v1.42.19） ---');
+        {
+            const js96 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('JS v1.42.19：新增 monthRate，没录净入金退回期初期末平均 (v0+v1)/2',
+                js96.indexOf('function monthRate(ids, m)') > 0 &&
+                js96.indexOf('const base = flowKnown ? (v0 + flow / 2) : ((v0 + v1) / 2);') > 0 &&
+                js96.indexOf('if (v0 <= 0 && !flowKnown) return null;') > 0);
+            ok('JS v1.42.19：年/整段 TWR 由月度 (1+r) 逐月连乘，不再用整年平均本金',
+                js96.indexOf('const twrRates = [];') > 0 &&
+                js96.indexOf('monthsInSeg.forEach(m => { const r = monthRate(ids, m);') > 0 &&
+                js96.indexOf('const base = (v0 !== undefined && hasFlow)') < 0);
+            ok('JS v1.42.19：月度表 XIRR 列改显示本期收益（xirrTotal，不把单月年化）',
+                js96.indexOf('<th class="num">XIRR（本期）</th>') > 0 &&
+                js96.indexOf('<td class="num">${pct(s.xirrTotal)}</td>') > 0 &&
+                js96.indexOf('<td class="num">${pct(s.xirr)}</td>') < 0);
+            ok('JS v1.42.19：走势图口径说明与投资收益页一致（填净入金 Modified Dietz / 没填期初期末平均）',
+                js96.indexOf('填了净入金用「期初+净入金÷2」，没填用「期初期末平均」') > 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

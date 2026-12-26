@@ -377,6 +377,32 @@ function parseRows(rows, prefer, overrides) {
     return out;
 }
 
+/* ---------- 月度收益率：与投资收益页 portfolioMonthStats 同口径 ---------- */
+// 铁律：只有「本金已知」的账户（上月记过余额，或本月录了净入金）才进收益率。
+// 有录净入金 → Modified Dietz：base = 期初 + 净入金 / 2；
+// 没录净入金 → 退化成期初期末平均 (v0 + v1) / 2（不再因为某月没填净入金就把整月丢掉）。
+function monthRate(ids, m) {
+    const prev = prevMonth(m);
+    let v0 = 0, v1 = 0, profit = 0, flow = 0;
+    let hasProfit = false, flowKnown = false, any = false;
+    ids.forEach(id => {
+        const pv = monthValue(id, prev), cv = monthValue(id, m), fv = monthFlow(id, m);
+        const fk = fv !== undefined, curKnown = cv !== undefined;
+        const capKnown = pv !== undefined || fk;
+        if (!(capKnown && (fk || curKnown))) return;   // 本金未知的账户从分子分母同时剔除
+        any = true;
+        if (pv !== undefined) v0 += pv;
+        if (curKnown) v1 += cv;
+        const p = monthProfit(id, m);
+        if (p !== undefined) { profit += p; hasProfit = true; }
+        if (fk) { flow += fv; flowKnown = true; }
+    });
+    if (!any || !hasProfit) return null;
+    if (v0 <= 0 && !flowKnown) return null;            // 期初 0 又没录净入金：宁可不给数
+    const base = flowKnown ? (v0 + flow / 2) : ((v0 + v1) / 2);
+    return base > 0 ? profit / base : null;
+}
+
 /* ---------- 分段计算：市值与收益取月度盘点，进出日期取导入流水 ---------- */
 function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, fallbackEnd) {
     const mStart = ym(segStart), mEnd = ym(segEnd);
@@ -406,13 +432,17 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
     // 总收益 XIRR 收益率：把年化按整段实际天数复利折算，不年化
     const days = (Date.parse(segEnd + 'T00:00:00Z') - Date.parse(segStart + 'T00:00:00Z')) / 86400000;
     const xirrTotal = (x !== null && isFinite(x) && days > 0) ? Math.pow(1 + x, days / 365) - 1 : null;
-    const base = (v0 !== undefined && hasFlow) ? v0 + flowLedger / 2 : null;
-    const twr = (hasProfit && base !== null && base > 0) ? profitLedger / base : null;
+    // TWR：逐月 (1+r) 连乘（与投资收益页「今年累计 / 投资以来累计」同口径）。
+    // 月 / 年 / 整段都用连乘，不再拿「整段利润 ÷ 整段平均本金」糊一个年度数，
+    // 那样大额进出会把年度 TWR 拉成负数甚至超过 -100%。
+    const twrRates = [];
+    monthsInSeg.forEach(m => { const r = monthRate(ids, m); if (r !== null && isFinite(r)) twrRates.push(r); });
+    const twr = chainLinked(twrRates);
     return {
         label: segStart === segEnd ? segStart : (mStart === mEnd ? mStart : segStart.slice(0,4)),
         v0, v1, net, flowLedger, hasFlow,
         profitLedger: hasProfit ? profitLedger : null,
-        profitImplied, diff, xirr: x, xirrTotal, twr,
+        profitImplied, diff, xirr: x, xirrTotal, twr, twrMonths: twrRates.length,
         source: (!hasProfit ? '缺月度盘点收益' : (v0 === undefined || v1 === undefined ? '缺月度盘点余额' : '月度盘点 + 导入流水'))
     };
 }
@@ -557,7 +587,7 @@ function renderTrend(monthly) {
         return;
     }
     note.textContent = isRate
-        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱；缺本金的月份断线，不补 0'
+        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱（填了净入金用「期初+净入金÷2」，没填用「期初期末平均」，与投资收益页一致）；缺本金或收益的月份断线，不补 0'
         : '月度收益额 = 月度盘点每月收益；红为盈利、绿为亏损（与投资收益页一致）';
     const palette = chartPalette();
     const colors = values.map(v => v == null ? '#c7c7cc' : (v < 0 ? '#34c759' : '#ff3b30'));
@@ -649,11 +679,11 @@ function calc() {
         return;
     }
     const list = rcState.view === 'year' ? yearly : monthly;
-    body.innerHTML = '<tr><th>期间</th><th class="num">月度盘点收益</th><th class="num">按流水推算</th><th class="num">差额</th><th class="num">XIRR（年化）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
+    body.innerHTML = '<tr><th>期间</th><th class="num">月度盘点收益</th><th class="num">按流水推算</th><th class="num">差额</th><th class="num">XIRR（本期）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
         list.map(s => `<tr><td>${esc(s.label)}</td><td class="num">${fmt(s.profitLedger)}</td>
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
-            <td class="num">${pct(s.xirr)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
-    $('#rcSegNote').textContent = '按流水推算 = 本期末市值 − 上期末市值 − 段内导入净转入；与月度盘点收益的差额只提示，不自动改数。';
+            <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
+    $('#rcSegNote').textContent = '按流水推算 = 本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
 }
 
 /* ---------- 事件 ---------- */
@@ -786,6 +816,6 @@ function render() {
 window.ReturnCalc = {
     render,
     // 供自动化测试用（不暴露真实账本数据）
-    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall, buildPeriod }
+    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall, buildPeriod, monthRate }
 };
 })();
