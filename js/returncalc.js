@@ -444,6 +444,9 @@ function renderAcctBar() {
     });
     $('#rcAcctTabs').innerHTML = html;
     $('#rcAcctOps').style.display = isTotal() ? 'none' : 'inline-flex';
+    // 全部汇总是「看结果」的视图，导入入口只属于单个核算账户
+    const importCard = $('#rcImportCard');
+    if (importCard) importCard.style.display = isTotal() ? 'none' : 'block';
     const who = memberOf();
     $('#rcBarNote').textContent = isTotal()
         ? `汇总视图：合并 ${ids.length} 个核算账户的导入流水，市值与收益额取月度盘点（成员：${who}）。`

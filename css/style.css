@@ -7022,39 +7022,98 @@ body.native-shell .view { padding-top: 8px; }
 /* ===== v1.42.16：收益核算页（导入券商出入金流水 + XIRR 与月度盘点对照） ===== */
 #view-returncalc .rc-wrap { max-width: 1180px; }
 #view-returncalc .rc-card {
-    background: var(--bg-content); border: 1px solid var(--border);
-    border-radius: var(--border-radius-lg, 12px); padding: 16px 18px; margin-bottom: 16px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 16px 18px; margin-bottom: 16px;
+}
+#view-returncalc .rc-card h2 {
+    margin: 0 0 12px; font-size: 17px; font-weight: 600; color: var(--text-primary);
 }
 #view-returncalc .rc-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #view-returncalc .rc-muted { color: var(--text-muted); }
-#view-returncalc .rc-foot { font-size: 12px; color: var(--text-muted); margin-top: 10px; }
+#view-returncalc .rc-foot { font-size: 13px; color: var(--text-secondary); margin-top: 10px; line-height: 1.5; }
 #view-returncalc .rc-notice {
-    background: var(--bg-secondary, var(--bg-hover)); border-radius: 8px;
-    padding: 10px 14px; font-size: 13px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.7;
+    background: var(--bg-card-hover); border-radius: var(--radius-sm);
+    padding: 10px 14px; font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; line-height: 1.7;
 }
 #view-returncalc .rc-drop {
-    border: 1.5px dashed var(--border); border-radius: 10px; padding: 16px;
+    border: 1.5px dashed var(--border-strong); border-radius: var(--radius-md); padding: 16px;
     text-align: center; color: var(--text-muted); font-size: 13px;
 }
 #view-returncalc .rc-drop.over { border-color: var(--accent); color: var(--accent); }
-#view-returncalc .rc-scroll { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+#view-returncalc .rc-scroll { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 #view-returncalc .rc-scroll table { width: 100%; border-collapse: collapse; font-size: 12px; }
 #view-returncalc .rc-scroll th, #view-returncalc .rc-scroll td {
     padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle;
 }
-#view-returncalc .rc-scroll th { position: sticky; top: 0; background: var(--bg-content); color: var(--text-muted); font-weight: 500; white-space: nowrap; z-index: 1; }
+#view-returncalc .rc-scroll th { position: sticky; top: 0; background: var(--bg-card); color: var(--text-secondary); font-weight: 500; white-space: nowrap; z-index: 1; }
 #view-returncalc .rc-scroll td.num, #view-returncalc .rc-scroll th.num { text-align: right; font-variant-numeric: tabular-nums; }
-#view-returncalc .rc-tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; background: var(--bg-hover); color: var(--text-muted); }
-#view-returncalc .rc-tag.in { background: var(--warn-bg, #fff7e6); color: var(--warn, #b45309); }
-#view-returncalc .rc-acctbtn { background: var(--bg-hover); color: var(--text-muted); border: 0; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
-#view-returncalc .rc-acctbtn.on { background: var(--accent); color: #fff; }
-#view-returncalc .rc-acctbtn.total { font-weight: 600; }
+#view-returncalc .rc-tag { display: inline-block; padding: 2px 8px; border-radius: var(--radius-sm); font-size: 12px; background: var(--bg-card-hover); color: var(--text-secondary); }
+#view-returncalc .rc-tag.in { background: var(--accent-light); color: var(--accent); }
 #view-returncalc .rc-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-#view-returncalc .rc-metric { background: var(--bg-hover); border-radius: 10px; padding: 12px 14px; }
-#view-returncalc .rc-metric .rc-lab { font-size: 12px; color: var(--text-muted); }
-#view-returncalc .rc-metric .rc-val { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+#view-returncalc .rc-metric { background: var(--bg-card-hover); border-radius: var(--radius-md); padding: 12px 14px; }
+#view-returncalc .rc-metric .rc-lab { font-size: 13px; color: var(--text-secondary); }
+#view-returncalc .rc-metric .rc-val { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px; line-height: 1.2; }
 #view-returncalc .rc-metric .rc-note { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 #view-returncalc .rc-subblock { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
-#view-returncalc button.tab { background: var(--bg-hover); color: var(--text-muted); }
-#view-returncalc button.tab.on { background: var(--accent); color: #fff; }
-#view-returncalc input, #view-returncalc select { font-variant-numeric: tabular-nums; }
+
+/* ---- 同一版：UI 精修（对照卡置顶、主题 token 对齐、格式说明折叠、焦点与状态） ---- */
+/* 试验页的 .ghost/.sm 未移植到主程序，补齐本页作用域定义，深色主题不再露白底 */
+#view-returncalc button.ghost,
+#view-returncalc button.sm,
+#view-returncalc button.tab,
+#view-returncalc .rc-acctbtn {
+    font-family: var(--font); border-radius: var(--radius-sm); cursor: pointer;
+    transition: background var(--transition), color var(--transition), transform var(--transition);
+}
+#view-returncalc button.ghost,
+#view-returncalc button.sm,
+#view-returncalc button.tab {
+    background: var(--bg-card-hover); color: var(--text-primary);
+    border: 1px solid var(--border-strong); padding: 6px 12px; font-size: 13px;
+}
+#view-returncalc button.ghost:hover,
+#view-returncalc button.sm:hover,
+#view-returncalc button.tab:hover { background: var(--bg-card); border-color: var(--accent); }
+#view-returncalc button.ghost:active,
+#view-returncalc button.sm:active,
+#view-returncalc button.tab:active,
+#view-returncalc .rc-acctbtn:active { transform: scale(0.97); }
+#view-returncalc button.tab.on,
+#view-returncalc .rc-acctbtn.on { background: var(--accent-solid); color: var(--text-on-accent); border-color: transparent; }
+#view-returncalc .rc-primary-btn {
+    background: var(--accent-solid); color: var(--text-on-accent); border-color: transparent; font-weight: 600;
+}
+#view-returncalc .rc-primary-btn:hover { background: var(--accent-hover); border-color: transparent; }
+#view-returncalc .rc-acctbtn {
+    background: var(--bg-card-hover); color: var(--text-secondary); border: 0;
+    border-radius: 999px; padding: 6px 14px; font-size: 13px;
+}
+#view-returncalc .rc-acctbtn:hover { background: var(--bg-card); color: var(--text-primary); }
+#view-returncalc .rc-acctbtn.total { font-weight: 600; }
+#view-returncalc input, #view-returncalc select {
+    font-family: var(--font); font-size: 13px; font-variant-numeric: tabular-nums;
+    color: var(--text-primary); background: var(--bg-input);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 5px 8px;
+}
+#view-returncalc input[type="checkbox"] { accent-color: var(--accent-solid); width: 16px; height: 16px; padding: 0; vertical-align: middle; }
+#view-returncalc :is(button, select, input, summary):focus-visible {
+    outline: 2px solid var(--accent-solid); outline-offset: 2px;
+}
+#view-returncalc .rc-guide {
+    background: var(--bg-card-hover); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); margin-bottom: 12px;
+}
+#view-returncalc .rc-guide summary {
+    padding: 8px 12px; font-size: 13px; color: var(--text-secondary); cursor: pointer; user-select: none;
+}
+#view-returncalc .rc-guide summary:hover { color: var(--text-primary); }
+#view-returncalc .rc-guide[open] summary { border-bottom: 1px solid var(--border); }
+#view-returncalc .rc-guide .rc-notice { margin: 0; border-radius: 0; background: transparent; }
+@media (max-width: 640px) {
+    #view-returncalc .rc-card { padding: 14px; }
+    #view-returncalc .rc-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    #view-returncalc .rc-metric .rc-val { font-size: 20px; }
+    #view-returncalc .rc-acctbtn { padding: 8px 14px; }
+    #view-returncalc button.ghost, #view-returncalc button.sm,
+    #view-returncalc button.tab, #view-returncalc select, #view-returncalc input:not([type="checkbox"]) { min-height: 36px; }
+}

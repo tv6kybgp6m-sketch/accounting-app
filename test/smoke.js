@@ -5367,6 +5367,32 @@ async function run() {
             ok('CSS v1.42.16：收益核算页专属样式块', css93.indexOf('/* ===== v1.42.16') > 0 && css93.indexOf('#view-returncalc .rc-metrics') > 0);
         }
 
+        stage = 'stage 94：收益核算页 UI 精修（v1.42.17）';
+        console.log('\n--- stage 94：收益核算页 UI 精修（v1.42.17） ---');
+        {
+            const html94 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const js94 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            const css94 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            const viewStart = html94.indexOf('id="view-returncalc"');
+            const metricsPos = html94.indexOf('id="rcMetrics"', viewStart);
+            const importPos = html94.indexOf('id="rcImportCard"', viewStart);
+            ok('HTML v1.42.17：对照卡排在导入模块之前', viewStart > 0 && metricsPos > 0 && importPos > metricsPos);
+            ok('HTML v1.42.17：汇总视图可隐藏导入模块、格式说明折叠、无序号标题',
+                importPos > 0 &&
+                html94.indexOf('<details class="rc-guide">') > 0 &&
+                html94.indexOf('1 · 导入券商') < 0 &&
+                html94.indexOf('2 · 出入金记录') < 0 &&
+                html94.indexOf('3 · XIRR') < 0);
+            ok('JS v1.42.17：全部汇总视图隐藏导入卡',
+                js94.indexOf("const importCard = $('#rcImportCard')") > 0 &&
+                js94.indexOf("importCard.style.display = isTotal() ? 'none' : 'block'") > 0);
+            ok('CSS v1.42.17：主题 token 对齐、补齐 ghost/sm 与焦点环',
+                css94.indexOf('#view-returncalc button.ghost') > 0 &&
+                css94.indexOf('background: var(--bg-card); border: 1px solid var(--border);') > 0 &&
+                css94.indexOf('#view-returncalc :is(button, select, input, summary):focus-visible') > 0 &&
+                css94.indexOf('var(--bg-hover)') < 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));
