@@ -5393,6 +5393,32 @@ async function run() {
                 css94.indexOf('var(--bg-hover)') < 0);
         }
 
+        stage = 'stage 95：总收益 XIRR 与收益走势折线图（v1.42.18）';
+        console.log('\n--- stage 95：总收益 XIRR 与收益走势折线图（v1.42.18） ---');
+        {
+            const html95 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const js95 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            const css95 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('HTML v1.42.18：走势折线图与收益率/收益额切换',
+                html95.indexOf('id="rcTrendChart"') > 0 &&
+                html95.indexOf('data-rc-chart-metric="rate"') > 0 &&
+                html95.indexOf('data-rc-chart-metric="amount"') > 0);
+            ok('JS v1.42.18：总收益 XIRR 按整段天数复利折算',
+                js95.indexOf('Math.pow(1 + x, days / 365) - 1') > 0 &&
+                js95.indexOf("['总收益 XIRR 收益率'") > 0 &&
+                js95.indexOf('xirrTotal') > 0);
+            ok('JS v1.42.18：折线图复用投资收益页配色与十字准星，缺本金断线',
+                js95.indexOf('chartCrosshairPlugin(') > 0 &&
+                js95.indexOf('chartPalette()') > 0 &&
+                js95.indexOf("v < 0 ? '#34c759' : '#ff3b30'") > 0 &&
+                js95.indexOf('spanGaps: true') < 0);
+            ok('CSS v1.42.18：配色对齐投资收益页（蓝强调 + 盈亏红绿）',
+                css95.indexOf('/* ===== v1.42.18') > 0 &&
+                css95.indexOf('#view-returncalc .rc-metric .rc-val.up { color: var(--expense-text); }') > 0 &&
+                css95.indexOf('#view-returncalc .rc-metric .rc-val.down { color: var(--income-text); }') > 0 &&
+                css95.indexOf('#view-returncalc .rc-metric:first-child { background: var(--accent-light);') > 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

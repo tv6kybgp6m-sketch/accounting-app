@@ -403,13 +403,16 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
     sf.forEach(f => cfs.push({ date: f.date, amount: -f.net }));
     if (v1 !== undefined && v1 !== 0) cfs.push({ date: segEnd, amount: v1 });
     const x = xirr(cfs);
+    // 总收益 XIRR 收益率：把年化按整段实际天数复利折算，不年化
+    const days = (Date.parse(segEnd + 'T00:00:00Z') - Date.parse(segStart + 'T00:00:00Z')) / 86400000;
+    const xirrTotal = (x !== null && isFinite(x) && days > 0) ? Math.pow(1 + x, days / 365) - 1 : null;
     const base = (v0 !== undefined && hasFlow) ? v0 + flowLedger / 2 : null;
     const twr = (hasProfit && base !== null && base > 0) ? profitLedger / base : null;
     return {
         label: segStart === segEnd ? segStart : (mStart === mEnd ? mStart : segStart.slice(0,4)),
         v0, v1, net, flowLedger, hasFlow,
         profitLedger: hasProfit ? profitLedger : null,
-        profitImplied, diff, xirr: x, twr,
+        profitImplied, diff, xirr: x, xirrTotal, twr,
         source: (!hasProfit ? '缺月度盘点收益' : (v0 === undefined || v1 === undefined ? '缺月度盘点余额' : '月度盘点 + 导入流水'))
     };
 }
@@ -429,12 +432,18 @@ function periodsOf(gran, months, ids, flows) {
 }
 function overall(months, ids, flows) {
     if (!months.length) return null;
-    const start = months[0] + '-01', end = ymEnd(months[months.length - 1]);
-    return buildPeriod(start, end, months, ids, flows);
+    // 整段期初取「最早一个有余额月份的上月末」；若最早月之前没有余额，
+    // 就从第二个月起算（以上月余额为期初），避免整段 XIRR 因缺期初恒为 null
+    const hasPrev = sumMonth(ids, prevMonth(months[0]), monthValue) !== undefined;
+    const startMonth = hasPrev ? months[0] : months[1];
+    if (!startMonth) return null;
+    const start = startMonth + '-01', end = ymEnd(months[months.length - 1]);
+    return buildPeriod(start, end, months.filter(m => m >= startMonth), ids, flows);
 }
 
 /* ---------- 渲染 ---------- */
 let previewRows = [], previewMeta = null, flowsOpen = false, built = false;
+let rcChart = null, rcChartMetric = 'rate';
 function renderAcctBar() {
     const ids = Object.keys(rcState.accounts);
     let html = `<button type="button" class="rc-acctbtn total ${isTotal() ? 'on' : ''}" data-rc-acct="__total__">全部汇总</button>`;
@@ -523,9 +532,80 @@ function renderPreview() {
     $('#rcPreviewFoot').textContent = `已勾选 ${n} 笔外部现金流；其余为账户内买卖/分红/费用，不计入。`;
 }
 function renderMetrics(cards) {
-    $('#rcMetrics').innerHTML = cards.map(([lab, val, note, v]) =>
-        `<div class="rc-metric"><div class="rc-lab">${esc(lab)}</div><div class="rc-val ${v != null && isFinite(v) ? (v >= 0 ? 'up' : 'down') : ''}">${esc(val)}</div><div class="rc-note">${esc(note)}</div></div>`
+    $('#rcMetrics').innerHTML = cards.map(([lab, val, note, v, tone = true]) =>
+        `<div class="rc-metric"><div class="rc-lab">${esc(lab)}</div><div class="rc-val ${v != null && isFinite(v) && tone ? (v >= 0 ? 'up' : 'down') : ''}">${esc(val)}</div><div class="rc-note">${esc(note)}</div></div>`
     ).join('');
+}
+/* 折线图：跟投资收益页同款配色（盈利红、亏损绿）与十字准星读数，数据取自月度盘点 */
+function renderTrend(monthly) {
+    const canvas = $('#rcTrendChart');
+    if (!canvas) return;
+    if (typeof Chart === 'undefined') {
+        loadChartLib().then(() => renderTrend(monthly)).catch(() => {});
+        return;
+    }
+    if (rcChart) { rcChart.destroy(); rcChart = null; }
+    const isRate = rcChartMetric === 'rate';
+    const values = monthly.map(s => isRate
+        ? (s.twr != null && isFinite(s.twr) ? Math.round(s.twr * 10000) / 100 : null)
+        : (s.profitLedger != null ? Math.round(s.profitLedger * 100) / 100 : null));
+    document.querySelectorAll('#view-returncalc [data-rc-chart-metric]').forEach(b =>
+        b.classList.toggle('active', b.dataset.rcChartMetric === rcChartMetric));
+    const note = $('#rcChartNote');
+    if (!monthly.length || values.every(v => v == null)) {
+        note.textContent = isRate ? '这些月份本金未知或缺少月度盘点收益，暂画不出收益率折线' : '暂无月度盘点收益数据，折线图将在记录收益后显示';
+        return;
+    }
+    note.textContent = isRate
+        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱；缺本金的月份断线，不补 0'
+        : '月度收益额 = 月度盘点每月收益；红为盈利、绿为亏损（与投资收益页一致）';
+    const palette = chartPalette();
+    const colors = values.map(v => v == null ? '#c7c7cc' : (v < 0 ? '#34c759' : '#ff3b30'));
+    rcChart = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: {
+            labels: monthly.map(s => s.label),
+            datasets: [{
+                label: isRate ? '月度收益率（%）' : '月度收益额（¥）',
+                data: values,
+                borderColor: '#ff3b30',
+                backgroundColor: 'rgba(255,59,48,0.12)',
+                borderWidth: 2,
+                fill: true,
+                tension: 0.3,
+                pointRadius: monthly.length > 24 ? 0 : 3,
+                pointHoverRadius: 6,
+                pointBackgroundColor: colors,
+            }],
+        },
+        plugins: [chartCrosshairPlugin(entries => {
+            const e0 = entries[0];
+            if (!e0) return '';
+            if (e0.raw == null || e0.raw === undefined) return `${e0.label}  本金未知，算不出收益率`;
+            return isRate ? `${e0.label}  收益率 ${e0.raw.toFixed(2)}%` : `${e0.label}  收益额 ¥${fmt(e0.raw)}`;
+        })],
+        options: {
+            ...chartReadOptions(),
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: c => c.raw == null || c.raw === undefined
+                    ? '本金未知，算不出收益率'
+                    : (isRate ? `收益率: ${c.raw.toFixed(2)}%` : `收益额: ¥${fmt(c.raw)}`) } },
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { color: palette.text, font: { size: 10, family: '-apple-system' }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+                },
+                y: {
+                    grid: { color: palette.grid },
+                    ticks: { color: palette.text, font: { size: 10 }, callback: v => isRate ? (v + '%') : (Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : v) },
+                },
+            },
+        },
+    });
 }
 function calc() {
     renderAcctBar();
@@ -543,13 +623,15 @@ function calc() {
     const tol = ov ? tolOf(Math.abs(ov.v1 || 0) + Math.abs(ov.v0 || 0) + Math.abs(ov.net || 0)) : 0;
     const aligned = diff != null && Math.abs(diff) <= tol;
     const diffNote = diff == null ? '需同时有月度盘点收益与余额'
-        : (aligned ? '已对齐（容差内）' : `差 ${fmt(diff)}，请到月度盘点核对`);
+        : (aligned ? '已对齐（容差内）' : '请到月度盘点核对');
     renderMetrics([
-        ['XIRR 年化（整段）', pct(ov ? ov.xirr : null), '月度盘点市值 + 导入流水日期', ov ? ov.xirr : null],
-        ['TWR 时间加权', pct(twr), `来自月度盘点，逐月连乘 ${twrRates.length} 期`, twr],
-        ['累计收益（月度盘点）', profitLedger != null ? '¥ ' + fmt(profitLedger) : '—', '与资产负债 / 月度盘点一致', profitLedger],
-        ['核对差额', diff != null ? '¥ ' + fmt(diff) : '—', diffNote, diff]
+        ['XIRR 年化（整段）', pct(ov ? ov.xirr : null), '月度盘点市值 + 流水日期', ov ? ov.xirr : null],
+        ['总收益 XIRR 收益率', pct(ov ? ov.xirrTotal : null), '按整段天数复利，不年化', ov ? ov.xirrTotal : null],
+        ['TWR 时间加权', pct(twr), `月度盘点逐月连乘 ${twrRates.length} 期`, twr],
+        ['累计收益（月度盘点）', profitLedger != null ? '¥ ' + fmt(profitLedger) : '—', '与资产负债月度盘点一致', profitLedger],
+        ['核对差额', diff != null ? '¥ ' + fmt(diff) : '—', diffNote, diff, false]
     ]);
+    renderTrend(monthly);
     const scopeTxt = ids.length ? ids.map(ledgerNameOf).join('、') : '未关联主账本账户';
     $('#rcCalcNote').textContent = `关联账户：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。市值与收益额取自月度盘点，导入流水只提供每笔进出的准确日期；差额只提示，不改写账本。`;
 
@@ -614,6 +696,8 @@ function bind() {
         if (acct) { switchTo(acct.dataset.rcAcct); return; }
         const view = t.closest('[data-rc-view]');
         if (view) { rcState.view = view.dataset.rcView; save(); calc(); return; }
+        const chartMetric = t.closest('[data-rc-chart-metric]');
+        if (chartMetric) { rcChartMetric = chartMetric.dataset.rcChartMetric; calc(); return; }
         if (t.id === 'rcNewAcct') {
             const name = prompt('新核算账户名称', '账户 ' + (Object.keys(rcState.accounts).length + 1));
             if (name == null) return;
@@ -702,6 +786,6 @@ function render() {
 window.ReturnCalc = {
     render,
     // 供自动化测试用（不暴露真实账本数据）
-    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall }
+    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall, buildPeriod }
 };
 })();

@@ -694,7 +694,7 @@
                     </div>
                 </section>
 
-                <!-- 收益核算 View (v1.42.17) -->
+                <!-- 收益核算 View (v1.42.18) -->
                 <section class="view" id="view-returncalc">
                     <div class="view-header">
                         <h1>收益核算</h1>
@@ -715,21 +715,40 @@
                         </div>
 
                         <div class="rc-card rc-card-primary">
-                            <h2>XIRR 与月度盘点对照</h2>
+                            <div class="rc-card-head">
+                                <span class="rc-icon"><i class="fa-solid fa-chart-line"></i></span>
+                                <h2>XIRR 与月度盘点对照</h2>
+                            </div>
                             <div class="rc-metrics" id="rcMetrics"></div>
                             <div class="rc-foot" id="rcCalcNote"></div>
-                            <div class="rc-subblock">
-                                <div class="rc-row" style="margin-bottom:10px">
-                                    <b>分段明细</b>
-                                    <button type="button" class="sm tab on" data-rc-view="all">账户关联</button>
-                                    <button type="button" class="sm tab" data-rc-view="year">按年</button>
-                                    <button type="button" class="sm tab" data-rc-view="month">按月</button>
+                        </div>
+
+                        <div class="rc-card rc-chart-card">
+                            <div class="chart-header rc-chart-head">
+                                <h3>收益走势</h3>
+                                <div class="drill-toggle" id="rcChartMetric">
+                                    <button type="button" class="gran-btn active" data-rc-chart-metric="rate">收益率</button>
+                                    <button type="button" class="gran-btn" data-rc-chart-metric="amount">收益额</button>
                                 </div>
-                                <div class="rc-scroll">
-                                    <table><tbody id="rcSegBody"></tbody></table>
-                                </div>
-                                <div class="rc-foot" id="rcSegNote"></div>
                             </div>
+                            <div class="chart-container tall">
+                                <canvas id="rcTrendChart"></canvas>
+                            </div>
+                            <div class="rc-foot" id="rcChartNote"></div>
+                        </div>
+
+                        <div class="rc-card">
+                            <div class="rc-row" style="margin-bottom:10px">
+                                <span class="rc-icon sm"><i class="fa-solid fa-table-list"></i></span>
+                                <b>分段明细</b>
+                                <button type="button" class="sm tab on" data-rc-view="all">账户关联</button>
+                                <button type="button" class="sm tab" data-rc-view="year">按年</button>
+                                <button type="button" class="sm tab" data-rc-view="month">按月</button>
+                            </div>
+                            <div class="rc-scroll">
+                                <table><tbody id="rcSegBody"></tbody></table>
+                            </div>
+                            <div class="rc-foot" id="rcSegNote"></div>
                         </div>
 
                         <div id="rcAcctEditor">
@@ -1675,7 +1694,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.17').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.18').catch(() => {});
             });
         }
     </script>

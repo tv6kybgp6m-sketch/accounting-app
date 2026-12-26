@@ -7117,3 +7117,42 @@ body.native-shell .view { padding-top: 8px; }
     #view-returncalc button.ghost, #view-returncalc button.sm,
     #view-returncalc button.tab, #view-returncalc select, #view-returncalc input:not([type="checkbox"]) { min-height: 36px; }
 }
+
+/* ===== v1.42.18：收益核算页配色对齐投资收益页 + 总收益 XIRR + 收益走势折线图 ===== */
+#view-returncalc .rc-card {
+    background: var(--bg-card); border: 0;
+    border-radius: var(--radius-lg); padding: 18px;
+    box-shadow: var(--shadow-sm); margin-bottom: 14px;
+}
+#view-returncalc .rc-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+#view-returncalc .rc-icon {
+    width: 30px; height: 30px; border-radius: 8px; background: var(--accent-solid);
+    color: var(--text-on-accent); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex: 0 0 auto;
+}
+#view-returncalc .rc-icon.sm { width: 24px; height: 24px; font-size: 12px; }
+#view-returncalc .rc-card h2 { font-size: 15px; }
+/* 指标卡：与投资收益页 .report-card 同款，蓝色强调首卡、盈亏红绿 */
+#view-returncalc .rc-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+#view-returncalc .rc-metric {
+    background: var(--bg-card-hover); border-radius: var(--radius-md); padding: 12px 14px;
+    border: 1px solid var(--border);
+}
+#view-returncalc .rc-metric:first-child { background: var(--accent-light); border-color: transparent; }
+#view-returncalc .rc-metric .rc-val { font-size: 22px; white-space: nowrap; letter-spacing: -0.3px; }
+#view-returncalc .rc-metric .rc-val.up { color: var(--expense-text); }
+#view-returncalc .rc-metric .rc-val.down { color: var(--income-text); }
+/* 折线图卡头部：标题靠左、收益率/收益额切换靠右，复用投资收益页 .chart-header / .drill-toggle */
+#view-returncalc .rc-chart-head { margin-bottom: 10px; }
+#view-returncalc .rc-chart-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+#view-returncalc .rc-chart-head .drill-toggle { margin-left: auto; }
+/* 账户标签：与投资收益页成员胶囊一致 */
+#view-returncalc .rc-acctbtn { background: var(--bg-content); border-radius: var(--radius-sm); }
+#view-returncalc .rc-acctbtn.on,
+#view-returncalc button.tab.on { background: var(--accent-solid); color: var(--text-on-accent); border-color: transparent; }
+@media (max-width: 1100px) {
+    #view-returncalc .rc-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+    #view-returncalc .rc-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #view-returncalc .rc-metric .rc-val { font-size: 19px; }
+}
