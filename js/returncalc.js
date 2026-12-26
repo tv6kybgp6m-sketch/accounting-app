@@ -381,7 +381,7 @@ function parseRows(rows, prefer, overrides) {
 // 铁律：只有「本金已知」的账户（上月记过余额，或本月录了净入金）才进收益率。
 // 有录净入金 → Modified Dietz：base = 期初 + 净入金 / 2；
 // 没录净入金 → 退化成期初期末平均 (v0 + v1) / 2（不再因为某月没填净入金就把整月丢掉）。
-function monthRate(ids, m) {
+function monthStat(ids, m) {
     const prev = prevMonth(m);
     let v0 = 0, v1 = 0, profit = 0, flow = 0;
     let hasProfit = false, flowKnown = false, any = false;
@@ -397,11 +397,16 @@ function monthRate(ids, m) {
         if (p !== undefined) { profit += p; hasProfit = true; }
         if (fk) { flow += fv; flowKnown = true; }
     });
-    if (!any || !hasProfit) return null;
-    if (v0 <= 0 && !flowKnown) return null;            // 期初 0 又没录净入金：宁可不给数
+    const st = { rate: null, base: null, hasProfit };
+    if (!any) return st;
+    if (v0 <= 0 && !flowKnown) return st;              // 期初 0 又没录净入金：宁可不给数
     const base = flowKnown ? (v0 + flow / 2) : ((v0 + v1) / 2);
-    return base > 0 ? profit / base : null;
+    if (!(base > 0)) return st;
+    st.base = base;
+    if (hasProfit) st.rate = profit / base;            // 没记收益 → rate 仍为 null（不伪造 0% 进账本口径）
+    return st;
 }
+function monthRate(ids, m) { return monthStat(ids, m).rate; }
 
 /* ---------- 分段计算：市值与收益取月度盘点，进出日期取导入流水 ---------- */
 function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, fallbackEnd) {
@@ -436,13 +441,18 @@ function buildPeriod(segStart, segEnd, monthsInSeg, ids, flows, fallbackStart, f
     // 月 / 年 / 整段都用连乘，不再拿「整段利润 ÷ 整段平均本金」糊一个年度数，
     // 那样大额进出会把年度 TWR 拉成负数甚至超过 -100%。
     const twrRates = [];
-    monthsInSeg.forEach(m => { const r = monthRate(ids, m); if (r !== null && isFinite(r)) twrRates.push(r); });
+    let noProfitBase = false;   // 有本金但没记收益：图里画在 0 轴，不算进 TWR
+    monthsInSeg.forEach(m => {
+        const st = monthStat(ids, m);
+        if (st.rate !== null && isFinite(st.rate)) twrRates.push(st.rate);
+        else if (st.base !== null && !st.hasProfit) noProfitBase = true;
+    });
     const twr = chainLinked(twrRates);
     return {
         label: segStart === segEnd ? segStart : (mStart === mEnd ? mStart : segStart.slice(0,4)),
         v0, v1, net, flowLedger, hasFlow,
         profitLedger: hasProfit ? profitLedger : null,
-        profitImplied, diff, xirr: x, xirrTotal, twr, twrMonths: twrRates.length,
+        profitImplied, diff, xirr: x, xirrTotal, twr, twrMonths: twrRates.length, noProfitBase,
         source: (!hasProfit ? '缺月度盘点收益' : (v0 === undefined || v1 === undefined ? '缺月度盘点余额' : '月度盘点 + 导入流水'))
     };
 }
@@ -566,6 +576,15 @@ function renderMetrics(cards) {
         `<div class="rc-metric"><div class="rc-lab">${esc(lab)}</div><div class="rc-val ${v != null && isFinite(v) && tone ? (v >= 0 ? 'up' : 'down') : ''}">${esc(val)}</div><div class="rc-note">${esc(note)}</div></div>`
     ).join('');
 }
+/* 折线图取值：没记收益画在 0 轴（灰点）；收益率只有在缺上月余额/本金未知时才留 null 断线 */
+function trendValues(monthly, isRate) {
+    const missing = monthly.map(s => isRate ? (s.twr == null && !!s.noProfitBase) : s.profitLedger == null);
+    const values = monthly.map((s, i) => {
+        if (isRate) return (s.twr != null && isFinite(s.twr)) ? Math.round(s.twr * 10000) / 100 : (missing[i] ? 0 : null);
+        return s.profitLedger != null ? Math.round(s.profitLedger * 100) / 100 : 0;
+    });
+    return { values, missing };
+}
 /* 折线图：跟投资收益页同款配色（盈利红、亏损绿）与十字准星读数，数据取自月度盘点 */
 function renderTrend(monthly) {
     const canvas = $('#rcTrendChart');
@@ -576,21 +595,20 @@ function renderTrend(monthly) {
     }
     if (rcChart) { rcChart.destroy(); rcChart = null; }
     const isRate = rcChartMetric === 'rate';
-    const values = monthly.map(s => isRate
-        ? (s.twr != null && isFinite(s.twr) ? Math.round(s.twr * 10000) / 100 : null)
-        : (s.profitLedger != null ? Math.round(s.profitLedger * 100) / 100 : null));
+    const { values, missing } = trendValues(monthly, isRate);
     document.querySelectorAll('#view-returncalc [data-rc-chart-metric]').forEach(b =>
         b.classList.toggle('active', b.dataset.rcChartMetric === rcChartMetric));
     const note = $('#rcChartNote');
     if (!monthly.length || values.every(v => v == null)) {
-        note.textContent = isRate ? '这些月份本金未知或缺少月度盘点收益，暂画不出收益率折线' : '暂无月度盘点收益数据，折线图将在记录收益后显示';
+        note.textContent = isRate ? '这些月份缺上月余额（本金未知），暂画不出收益率折线' : '暂无月度盘点数据，折线图将在记录余额或收益后显示';
         return;
     }
     note.textContent = isRate
-        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱（填了净入金用「期初+净入金÷2」，没填用「期初期末平均」，与投资收益页一致）；缺本金或收益的月份断线，不补 0'
-        : '月度收益额 = 月度盘点每月收益；红为盈利、绿为亏损（与投资收益页一致）';
+        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱（填了净入金用「期初+净入金÷2」，没填用「期初期末平均」，与投资收益页一致）；没记收益的月份画在 0%（灰点），只有缺上月余额的月份才断线'
+        : '月度收益额 = 月度盘点每月收益；没记收益的月份画在 0 轴（灰点），红为盈利、绿为亏损（与投资收益页一致）';
     const palette = chartPalette();
-    const colors = values.map(v => v == null ? '#c7c7cc' : (v < 0 ? '#34c759' : '#ff3b30'));
+    const colors = values.map((v, i) => (v == null || missing[i]) ? '#c7c7cc' : (v < 0 ? '#34c759' : '#ff3b30'));
+    const pointRadii = monthly.map((s, i) => missing[i] ? (monthly.length > 24 ? 2 : 4) : (monthly.length > 24 ? 0 : 3));
     rcChart = new Chart(canvas.getContext('2d'), {
         type: 'line',
         data: {
@@ -603,7 +621,7 @@ function renderTrend(monthly) {
                 borderWidth: 2,
                 fill: true,
                 tension: 0.3,
-                pointRadius: monthly.length > 24 ? 0 : 3,
+                pointRadius: pointRadii,
                 pointHoverRadius: 6,
                 pointBackgroundColor: colors,
             }],
@@ -611,7 +629,8 @@ function renderTrend(monthly) {
         plugins: [chartCrosshairPlugin(entries => {
             const e0 = entries[0];
             if (!e0) return '';
-            if (e0.raw == null || e0.raw === undefined) return `${e0.label}  本金未知，算不出收益率`;
+            if (e0.raw == null || e0.raw === undefined) return `${e0.label}  缺上月余额，算不出收益率`;
+            if (missing[e0.index]) return `${e0.label}  未记录收益，按 0 显示`;
             return isRate ? `${e0.label}  收益率 ${e0.raw.toFixed(2)}%` : `${e0.label}  收益额 ¥${fmt(e0.raw)}`;
         })],
         options: {
@@ -620,9 +639,11 @@ function renderTrend(monthly) {
             maintainAspectRatio: false,
             plugins: {
                 legend: { display: false },
-                tooltip: { callbacks: { label: c => c.raw == null || c.raw === undefined
-                    ? '本金未知，算不出收益率'
-                    : (isRate ? `收益率: ${c.raw.toFixed(2)}%` : `收益额: ¥${fmt(c.raw)}`) } },
+                tooltip: { callbacks: { label: c => {
+                    if (c.raw == null || c.raw === undefined) return '缺上月余额，算不出收益率';
+                    if (missing[c.dataIndex]) return isRate ? '未记录收益 · 按 0.00% 显示' : '未记录收益 · 按 ¥0.00 显示';
+                    return isRate ? `收益率: ${c.raw.toFixed(2)}%` : `收益额: ¥${fmt(c.raw)}`;
+                } } },
             },
             scales: {
                 x: {
@@ -816,6 +837,6 @@ function render() {
 window.ReturnCalc = {
     render,
     // 供自动化测试用（不暴露真实账本数据）
-    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall, buildPeriod, monthRate }
+    __test: { xirr, parseRows, detectFormat, parseCSV, calc, getState: () => rcState, periodsOf, overall, buildPeriod, monthRate, trendValues }
 };
 })();

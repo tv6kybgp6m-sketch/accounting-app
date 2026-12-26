@@ -5423,13 +5423,14 @@ async function run() {
         console.log('\n--- stage 96：收益核算 TWR 口径对齐投资收益页（v1.42.19） ---');
         {
             const js96 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
-            ok('JS v1.42.19：新增 monthRate，没录净入金退回期初期末平均 (v0+v1)/2',
-                js96.indexOf('function monthRate(ids, m)') > 0 &&
+            ok('JS v1.42.19：新增 monthStat/monthRate，没录净入金退回期初期末平均 (v0+v1)/2',
+                js96.indexOf('function monthStat(ids, m)') > 0 &&
+                js96.indexOf('function monthRate(ids, m) { return monthStat(ids, m).rate; }') > 0 &&
                 js96.indexOf('const base = flowKnown ? (v0 + flow / 2) : ((v0 + v1) / 2);') > 0 &&
-                js96.indexOf('if (v0 <= 0 && !flowKnown) return null;') > 0);
+                js96.indexOf('if (v0 <= 0 && !flowKnown) return st;') > 0);
             ok('JS v1.42.19：年/整段 TWR 由月度 (1+r) 逐月连乘，不再用整年平均本金',
                 js96.indexOf('const twrRates = [];') > 0 &&
-                js96.indexOf('monthsInSeg.forEach(m => { const r = monthRate(ids, m);') > 0 &&
+                js96.indexOf('if (st.rate !== null && isFinite(st.rate)) twrRates.push(st.rate);') > 0 &&
                 js96.indexOf('const base = (v0 !== undefined && hasFlow)') < 0);
             ok('JS v1.42.19：月度表 XIRR 列改显示本期收益（xirrTotal，不把单月年化）',
                 js96.indexOf('<th class="num">XIRR（本期）</th>') > 0 &&
@@ -5437,6 +5438,23 @@ async function run() {
                 js96.indexOf('<td class="num">${pct(s.xirr)}</td>') < 0);
             ok('JS v1.42.19：走势图口径说明与投资收益页一致（填净入金 Modified Dietz / 没填期初期末平均）',
                 js96.indexOf('填了净入金用「期初+净入金÷2」，没填用「期初期末平均」') > 0);
+        }
+
+        stage = 'stage 97：收益走势图没记收益画 0 轴（v1.42.20）';
+        console.log('\n--- stage 97：收益走势图没记收益画 0 轴（v1.42.20） ---');
+        {
+            const js97 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('JS v1.42.20：新增 trendValues，没记收益月份取 0、缺本金留 null',
+                js97.indexOf('function trendValues(monthly, isRate)') > 0 &&
+                js97.indexOf('return s.profitLedger != null ? Math.round(s.profitLedger * 100) / 100 : 0;') > 0 &&
+                js97.indexOf('(missing[i] ? 0 : null)') > 0);
+            ok('JS v1.42.20：灰点标记与「未记录收益，按 0 显示」提示',
+                js97.indexOf("(v == null || missing[i]) ? '#c7c7cc'") > 0 &&
+                js97.indexOf('未记录收益，按 0 显示') > 0 &&
+                js97.indexOf('未记录收益 · 按 0.00% 显示') > 0);
+            ok('JS v1.42.20：没记收益的月份不进 TWR（noProfitBase 仅作画图标记）',
+                js97.indexOf('else if (st.base !== null && !st.hasProfit) noProfitBase = true;') > 0 &&
+                js97.indexOf('if (!any || !hasProfit) return null;') < 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
