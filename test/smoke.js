@@ -5517,7 +5517,26 @@ async function run() {
             ok('JS v1.42.23：删除核算账户确认文案改为删除账户',
                 js100.indexOf('该账户导入的流水会一起删除，不会改动主账本数据。') > 0);
             const html100 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').replace(/\.min\.js/g, '');
-            ok('JS v1.42.23：八处版本号已升到 1.42.23', html100.indexOf('sw.js?v=1.42.23') > 0);
+            ok('JS：版本号跟随当前版本（v1.42.24）', html100.indexOf('sw.js?v=1.42.24') > 0);
+        }
+
+        stage = 'stage 101：流水推算收益列名与复查修复（v1.42.24）';
+        console.log('\n--- stage 101：流水推算收益列名与复查修复（v1.42.24） ---');
+        {
+            const js101 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            const html101 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            ok('JS v1.42.24：列名改「流水推算收益」并点明推的是收益',
+                js101.indexOf('>流水推算收益</th>') > 0 &&
+                js101.indexOf('>按流水推算</th>') < 0 &&
+                js101.indexOf('title="用导入流水推算出来的收益') > 0 &&
+                js101.indexOf('流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）') > 0);
+            ok('JS v1.42.24：全部汇总按主账本账户+日期+金额去重，不重复计入同一笔导入',
+                js101.indexOf('const key = lid + \'|\' + f.date + \'|\' + net;') > 0 &&
+                js101.indexOf('if (seen.has(key)) return;') > 0);
+            ok('JS v1.42.24：成员非全部时提示导入流水不按成员区分（不改数据、不改口径）',
+                js101.indexOf("const memberHint = memberOf() !== 'all'") > 0 &&
+                js101.indexOf('导入流水不按成员区分') > 0);
+            ok('HTML v1.42.24：版本号已同步', html101.indexOf('sw.js?v=1.42.24') > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

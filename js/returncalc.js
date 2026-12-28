@@ -189,13 +189,21 @@ function selectedIds() {
 }
 function selectedFlows() {
     if (isTotal()) {
-        const out = [];
+        // 两个核算账户关联同一主账本账户时（selectedIds 已去重），同一笔导入会被收两遍，
+        // 让「流水推算收益」凭空少一截；按「主账本账户 + 日期 + 金额方向」去掉完全重复的记录。
+        const out = [], seen = new Set();
         Object.keys(rcState.accounts).forEach(k => {
             const a = rcState.accounts[k];
-            if (!ledgerIdOf(a)) return;
+            const lid = ledgerIdOf(a);
+            if (!lid) return;
             a.flows.forEach(f => {
                 const net = num(f.amt) * (f.dir === 'out' ? -1 : 1);
-                if (f.date && isFinite(net) && net !== 0) out.push({ date: f.date, net });
+                if (f.date && isFinite(net) && net !== 0) {
+                    const key = lid + '|' + f.date + '|' + net;
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    out.push({ date: f.date, net });
+                }
             });
         });
         return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -741,7 +749,8 @@ function calc() {
     ]);
     renderTrend(monthly);
     const scopeTxt = ids.length ? ids.map(ledgerNameOf).join('、') : '未关联主账本账户';
-    $('#rcCalcNote').textContent = `关联账户：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。市值与收益额取自月度盘点，导入流水只提供每笔进出的准确日期；差额只提示，不改写账本。`;
+    const memberHint = memberOf() !== 'all' ? ' 注意：导入流水不按成员区分，对照流水类数字请切到「全部成员」。' : '';
+    $('#rcCalcNote').textContent = `关联账户：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。市值与收益额取自月度盘点，导入流水只提供每笔进出的准确日期；差额只提示，不改写账本。${memberHint}`;
 
     document.querySelectorAll('#view-returncalc [data-rc-view]').forEach(b => b.classList.toggle('on', b.dataset.rcView === rcState.view));
     const body = $('#rcSegBody');
@@ -757,7 +766,7 @@ function calc() {
         return;
     }
     const list = rcState.view === 'year' ? yearly : monthly;
-    body.innerHTML = '<tr><th>期间</th><th class="num" title="该期初的上月末总资产（月度盘点余额）">期初总资产</th><th class="num" title="该期末的总资产（月度盘点余额）">期末总资产</th><th class="num" title="月度盘点里填的净入金；没填显示 —">净入金</th><th class="num" title="月度盘点里每月收益的合计">收益</th><th class="num" title="本期末市值 − 上期末市值 − 段内导入净转入">按流水推算</th><th class="num">差额</th><th class="num">XIRR（本期）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
+    body.innerHTML = '<tr><th>期间</th><th class="num" title="该期初的上月末总资产（月度盘点余额）">期初总资产</th><th class="num" title="该期末的总资产（月度盘点余额）">期末总资产</th><th class="num" title="月度盘点里填的净入金；没填显示 —">净入金</th><th class="num" title="月度盘点里每月收益的合计">收益</th><th class="num" title="用导入流水推算出来的收益：本期末市值 − 上期末市值 − 段内导入净转入">流水推算收益</th><th class="num">差额</th><th class="num">XIRR（本期）</th><th class="num">TWR（本期）</th><th>数据来源</th></tr>' +
         list.map(s => `<tr><td>${esc(s.label)}</td>
             <td class="num">${s.v0 !== undefined ? fmt(s.v0) : '—'}</td>
             <td class="num">${s.v1 !== undefined ? fmt(s.v1) : '—'}</td>
@@ -765,7 +774,7 @@ function calc() {
             <td class="num">${fmt(s.profitLedger)}</td>
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
             <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
-    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。按流水推算用的是导入的券商出入金：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
+    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
 }
 
 /* ---------- 事件 ---------- */
