@@ -5517,7 +5517,8 @@ async function run() {
             ok('JS v1.42.23：删除核算账户确认文案改为删除账户',
                 js100.indexOf('该账户导入的流水会一起删除，不会改动主账本数据。') > 0);
             const html100 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').replace(/\.min\.js/g, '');
-            ok('JS：版本号跟随当前版本（v1.42.24）', html100.indexOf('sw.js?v=1.42.24') > 0);
+            const ver100 = JSON.parse(fs.readFileSync(path.join(REPO, 'version.json'), 'utf8')).version;
+            ok('JS：版本号跟随当前版本', html100.indexOf('sw.js?v=' + ver100) > 0);
         }
 
         stage = 'stage 101：流水推算收益列名与复查修复（v1.42.24）';
@@ -5536,7 +5537,28 @@ async function run() {
             ok('JS v1.42.24：成员非全部时提示导入流水不按成员区分（不改数据、不改口径）',
                 js101.indexOf("const memberHint = memberOf() !== 'all'") > 0 &&
                 js101.indexOf('导入流水不按成员区分') > 0);
-            ok('HTML v1.42.24：版本号已同步', html101.indexOf('sw.js?v=1.42.24') > 0);
+            const ver101 = JSON.parse(fs.readFileSync(path.join(REPO, 'version.json'), 'utf8')).version;
+            ok('HTML：版本号已同步', html101.indexOf('sw.js?v=' + ver101) > 0);
+        }
+
+        stage = 'stage 102：分段明细合计行（v1.42.25）';
+        console.log('\n--- stage 102：分段明细合计行（v1.42.25） ---');
+        {
+            const js102 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            const css102 = fs.readFileSync(path.join(REPO, 'css', 'style.css'), 'utf8');
+            ok('JS v1.42.25：新增 sumSegmentRow 并接在分段明细末尾',
+                js102.indexOf('function sumSegmentRow(list, ov, twr)') > 0 &&
+                js102.indexOf('sumSegmentRow(list, ov, twr);') > 0 &&
+                js102.indexOf('<tr class="rc-sum"><td>合计</td>') > 0);
+            ok('JS v1.42.25：能加的列逐期相加、首尾资产与收益率取整段值',
+                js102.indexOf('const sumOf = key => {') > 0 &&
+                js102.indexOf('fmt(list[0].v0)') > 0 &&
+                js102.indexOf('fmt(list[list.length - 1].v1)') > 0 &&
+                js102.indexOf("pct(ov ? ov.xirrTotal : null)") > 0 &&
+                js102.indexOf('<td class="num">${pct(twr)}</td>') > 0);
+            ok('JS v1.42.25：说明写明逐期相加 / 不相加 / 断月差异',
+                js102.indexOf('逐期相加') > 0 && js102.indexOf('不相加') > 0 && js102.indexOf('可能略有差异') > 0);
+            ok('CSS v1.42.25：合计行专属样式', css102.indexOf('#view-returncalc .rc-scroll tr.rc-sum td') > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

@@ -722,6 +722,26 @@ function renderTrend(monthly) {
         },
     });
 }
+/* 分段明细合计行：能加的列逐期相加，期初/期末取首尾，收益率取整段值（不相加） */
+function sumSegmentRow(list, ov, twr) {
+    if (!list.length) return '';
+    const sumOf = key => {
+        const vals = list.map(s => s[key]).filter(v => v != null);
+        return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
+    };
+    const sumFlow = list.some(s => s.hasFlow)
+        ? list.reduce((a, s) => a + (s.hasFlow ? s.flowLedger : 0), 0) : null;
+    return `<tr class="rc-sum"><td>合计</td>
+        <td class="num">${fmt(list[0].v0)}</td>
+        <td class="num">${fmt(list[list.length - 1].v1)}</td>
+        <td class="num">${sumFlow != null ? fmt(sumFlow) : '—'}</td>
+        <td class="num">${fmt(sumOf('profitLedger'))}</td>
+        <td class="num">${fmt(sumOf('profitImplied'))}</td>
+        <td class="num">${fmt(sumOf('diff'))}</td>
+        <td class="num">${pct(ov ? ov.xirrTotal : null)}</td>
+        <td class="num">${pct(twr)}</td>
+        <td></td></tr>`;
+}
 function calc() {
     renderAcctBar();
     if (!isTotal()) renderLedgerSelect();
@@ -773,8 +793,9 @@ function calc() {
             <td class="num">${s.hasFlow ? fmt(s.flowLedger) : '—'}</td>
             <td class="num">${fmt(s.profitLedger)}</td>
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
-            <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('');
-    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。';
+            <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('') +
+        sumSegmentRow(list, ov, twr);
+    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。合计行：净入金 / 收益 / 流水推算收益 / 差额逐期相加，期初总资产取第一期、期末总资产取最后一期（不相加）；XIRR（本期）/ TWR（本期）放整段值，不相加。中间有整月没记录或还没导入流水时，顶部整段卡片与合计行可能略有差异。';
 }
 
 /* ---------- 事件 ---------- */

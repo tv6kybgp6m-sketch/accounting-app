@@ -7047,6 +7047,11 @@ body.native-shell .view { padding-top: 8px; }
 }
 #view-returncalc .rc-scroll th { position: sticky; top: 0; background: var(--bg-card); color: var(--text-secondary); font-weight: 500; white-space: nowrap; z-index: 1; }
 #view-returncalc .rc-scroll td.num, #view-returncalc .rc-scroll th.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* ===== v1.42.25：分段明细合计行（只加显示，不改任何计算口径） ===== */
+#view-returncalc .rc-scroll tr.rc-sum td {
+    font-weight: 600; color: var(--text-primary); background: var(--bg-card-hover);
+    border-top: 1px solid var(--accent); border-bottom: 0;
+}
 #view-returncalc .rc-tag { display: inline-block; padding: 2px 8px; border-radius: var(--radius-sm); font-size: 12px; background: var(--bg-card-hover); color: var(--text-secondary); }
 #view-returncalc .rc-tag.in { background: var(--accent-light); color: var(--accent); }
 #view-returncalc .rc-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
