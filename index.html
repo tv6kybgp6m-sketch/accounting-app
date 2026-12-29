@@ -694,7 +694,7 @@
                     </div>
                 </section>
 
-                <!-- 收益核算 View (v1.42.25) -->
+                <!-- 收益核算 View (v1.42.28) -->
                 <section class="view" id="view-returncalc">
                     <div class="view-header">
                         <h1>收益核算</h1>
@@ -749,42 +749,45 @@
                                 <table><tbody id="rcSegBody"></tbody></table>
                             </div>
                             <div class="rc-foot" id="rcSegNote"></div>
+                            <details class="rc-guide" id="rcSegGuide" style="margin-top:8px">
+                                <summary>口径说明</summary>
+                                <div class="rc-notice">
+                                    资产负债里「是 0 不记」→ 缺某月余额按 0 算，期初缺默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。<br>
+                                    期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 / 收益取月度盘点（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。<br>
+                                    流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。<br>
+                                    TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初+净入金÷2」，没填则用「期初期末平均」。XIRR（本期）与 TWR 同量级；顶部卡片才是年化。<br>
+                                    合计行：净入金 / 收益 / 流水推算收益 / 差额逐期相加，期初总资产取第一期、期末总资产取最后一期（不相加）；XIRR（本期）/ TWR（本期）放整段值，不相加。中间有整月没记录或还没导入流水时，顶部整段卡片与合计行可能略有差异。
+                                </div>
+                            </details>
                         </div>
 
                         <div id="rcAcctEditor">
                             <div class="rc-card" id="rcImportCard">
-                                <h2>导入券商出入金流水（Excel / CSV）</h2>
-                                <details class="rc-guide">
-                                    <summary>表格格式与判定规则</summary>
+                                <h2>导入出入金流水</h2>
+                                <div class="rc-row" style="margin-bottom:10px">
+                                    <button type="button" class="ghost" id="rcPickFile">选择文件</button>
+                                    <input type="file" id="rcFile" accept=".xlsx,.xls,.csv,.txt" style="display:none">
+                                    <span class="rc-muted" style="font-size:13px">自动识别表格，本机解析不上传</span>
+                                </div>
+                                <div class="rc-drop" id="rcDrop">也可把文件拖到这里</div>
+                                <details class="rc-guide" style="margin-top:8px">
+                                    <summary>说明</summary>
                                     <div class="rc-notice">
-                                        三种表格各有入口，拖放文件会自动识别：<br>
-                                        <b>A 类（15 列）</b>：序号 / 交收日期 / 发生日期 / 证券代码 / 证券名称 / 交易类别 / … / 发生金额 / …<br>
-                                        <b>B 类（17 列）</b>：证券代码 / 成交日期 / 成交价格 / 成交数量 / 发生金额 / 资金余额 / … / 业务名称 / …<br>
-                                        <b>C 类（出入金分列）</b>：交易日期 / 出金 / 入金<br>
-                                        只把<b>银证转入 / 转出、银行转存 / 银行转取</b>计为外部现金流；买卖、分红、手续费都只是账户内变动，默认不计入。发生金额<b>正数＝转入、负数＝转出</b>。
+                                        只把<b>银证转入 / 转出、银行转存 / 银行转取</b>计为出入金；买卖、分红、手续费不计。发生金额<b>正数＝转入、负数＝转出</b>。<br>
+                                        支持 .xlsx / .csv / .txt；.xls 请先另存为 .xlsx 或 .csv。
                                     </div>
                                 </details>
-                                <div class="rc-row" style="margin-bottom:10px">
-                                    <button type="button" class="ghost" id="rcPickA">导入 A 类（15 列）</button>
-                                    <button type="button" class="ghost" id="rcPickB">导入 B 类（17 列）</button>
-                                    <button type="button" class="ghost" id="rcPickC">导入 C 类（出金/入金）</button>
-                                    <input type="file" id="rcFileA" accept=".xlsx,.xls,.csv,.txt" style="display:none">
-                                    <input type="file" id="rcFileB" accept=".xlsx,.xls,.csv,.txt" style="display:none">
-                                    <input type="file" id="rcFileC" accept=".xlsx,.xls,.csv,.txt" style="display:none">
-                                    <span class="rc-muted" style="font-size:13px">离线解析，不上传；.xls 请先另存为 .xlsx 或 .csv</span>
-                                </div>
-                                <div class="rc-drop" id="rcDrop">把交割单文件拖到这里，或点上面的按钮选择</div>
                                 <div class="rc-foot" id="rcImportMsg"></div>
                                 <div id="rcPreviewBox" style="display:none;margin-top:12px">
                                     <div class="rc-row" style="margin-bottom:8px">
                                         <b id="rcPreviewTitle">解析预览</b>
                                         <button type="button" class="ghost sm" id="rcToggleAll">全选</button>
-                                        <label class="rc-muted" style="font-size:13px"><input type="checkbox" id="rcFlipSign"> 翻转金额方向（默认正数=转入）</label>
-                                        <button type="button" class="sm rc-primary-btn" id="rcApplyImport">加入当前核算账户</button>
-                                        <button type="button" class="ghost sm" id="rcClearPreview">取消预览</button>
+                                        <label class="rc-muted" style="font-size:13px"><input type="checkbox" id="rcFlipSign"> 金额反向</label>
+                                        <button type="button" class="sm rc-primary-btn" id="rcApplyImport">加入</button>
+                                        <button type="button" class="ghost sm" id="rcClearPreview">取消</button>
                                     </div>
                                     <div class="rc-row" id="rcColMapBox" style="margin:8px 0;gap:12px;display:none">
-                                        <span class="rc-muted" style="font-size:13px">列映射（自动不对时手动指定）：</span>
+                                        <span class="rc-muted" style="font-size:13px">列不对时指定：</span>
                                         <span id="rcColMapAB" class="rc-row" style="gap:12px">
                                             <label class="rc-muted" style="font-size:13px">日期 <select id="rcColDate" class="sm"></select></label>
                                             <label class="rc-muted" style="font-size:13px">业务类别 <select id="rcColCat" class="sm"></select></label>
@@ -798,7 +801,7 @@
                                     </div>
                                     <div class="rc-scroll">
                                         <table>
-                                            <thead><tr><th style="width:36px"><input type="checkbox" id="rcCheckAll" title="全选 / 全不选"></th><th>日期</th><th>业务 / 交易类别</th><th>证券名称 / 代码</th><th class="num">发生金额</th><th>判定</th></tr></thead>
+                                            <thead><tr><th style="width:36px"><input type="checkbox" id="rcCheckAll" title="全选 / 全不选"></th><th>日期</th><th>类别</th><th>名称</th><th class="num">金额</th><th>判定</th></tr></thead>
                                             <tbody id="rcPreviewBody"></tbody>
                                         </table>
                                     </div>
@@ -1694,7 +1697,7 @@
                 location.reload();
             });
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js?v=1.42.27').catch(() => {});
+                navigator.serviceWorker.register('sw.js?v=1.42.28').catch(() => {});
             });
         }
     </script>

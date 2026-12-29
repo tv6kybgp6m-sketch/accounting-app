@@ -5357,7 +5357,7 @@ async function run() {
                 js93.indexOf('saveStateNow') < 0 &&
                 js93.indexOf("localStorage.setItem(KEY, JSON.stringify(rcState))") > 0);
             ok('JS v1.42.16：差额只提示不改写账本',
-                js93.indexOf('请到月度盘点核对') > 0 &&
+                js93.indexOf('请核对月度盘点') > 0 &&
                 js93.indexOf('profitImplied') > 0 && js93.indexOf('profitLedger') > 0);
             ok('JS v1.42.16：支持 A/B/C 三种券商表头与手动列映射',
                 js93.indexOf('HEADERS_A') > 0 && js93.indexOf('HEADERS_B') > 0 &&
@@ -5379,7 +5379,7 @@ async function run() {
             ok('HTML v1.42.17：对照卡排在导入模块之前', viewStart > 0 && metricsPos > 0 && importPos > metricsPos);
             ok('HTML v1.42.17：汇总视图可隐藏导入模块、格式说明折叠、无序号标题',
                 importPos > 0 &&
-                html94.indexOf('<details class="rc-guide">') > 0 &&
+                html94.indexOf('<details class="rc-guide') > 0 &&
                 html94.indexOf('1 · 导入券商') < 0 &&
                 html94.indexOf('2 · 出入金记录') < 0 &&
                 html94.indexOf('3 · XIRR') < 0);
@@ -5436,8 +5436,9 @@ async function run() {
                 js96.indexOf('<th class="num">XIRR（本期）</th>') > 0 &&
                 js96.indexOf('<td class="num">${pct(s.xirrTotal)}</td>') > 0 &&
                 js96.indexOf('<td class="num">${pct(s.xirr)}</td>') < 0);
-            ok('JS v1.42.19：走势图口径说明与投资收益页一致（填净入金 Modified Dietz / 没填期初期末平均）',
-                js96.indexOf('填了净入金用「期初+净入金÷2」，没填用「期初期末平均」') > 0);
+            const html96 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            ok('HTML v1.42.28：口径说明仍写明填净入金 Modified Dietz / 没填期初期末平均',
+                html96.indexOf('填了净入金用「期初+净入金÷2」') > 0 && html96.indexOf('没填则用「期初期末平均」') > 0);
         }
 
         stage = 'stage 97：收益走势图没记收益画 0 轴（v1.42.20）';
@@ -5467,9 +5468,10 @@ async function run() {
                 js98.indexOf('${s.v0 !== undefined ? fmt(s.v0) : \'—\'}') > 0 &&
                 js98.indexOf('${s.v1 !== undefined ? fmt(s.v1) : \'—\'}') > 0 &&
                 js98.indexOf('${s.hasFlow ? fmt(s.flowLedger) : \'—\'}') > 0);
-            ok('JS v1.42.21：说明写明「期末 − 期初 − 净入金 = 收益」且只读月度盘点',
-                js98.indexOf('期末 − 期初 − 净入金 = 收益') > 0 &&
-                js98.indexOf('期初 / 期末总资产 = 对应月末的盘点余额合计') > 0);
+            const html98 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            ok('HTML v1.42.28：口径说明写明「期末 − 期初 − 净入金 = 收益」且只读月度盘点',
+                html98.indexOf('期末 − 期初 − 净入金 = 收益') > 0 &&
+                html98.indexOf('期初 / 期末总资产 = 对应月末的盘点余额合计') > 0);
         }
 
         stage = 'stage 99：缺月余额按 0 起算（v1.42.22）';
@@ -5488,7 +5490,9 @@ async function run() {
                 js99.indexOf('if (v0 === undefined) v0 = 0;') > 0 &&
                 js99.indexOf("if (!prevKnown && !hasImported && months.length > 1) {") > 0 &&
                 js99.indexOf('const list = months.slice(1);') > 0);
-            ok('JS v1.42.22：说明写明缺月按 0、当年截到最新月', js99.indexOf('缺某月余额按 0 算') > 0 && js99.indexOf('当年还没走完时，期末取最新有记录的月份') > 0);
+            const html99 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            ok('HTML v1.42.28：口径说明写明缺月按 0、当年截到最新月',
+                html99.indexOf('缺某月余额按 0 算') > 0 && html99.indexOf('当年还没走完时，期末取最新有记录的月份') > 0);
         }
 
         stage = 'stage 100：收益核算复查修复（v1.42.23）';
@@ -5530,7 +5534,7 @@ async function run() {
                 js101.indexOf('>流水推算收益</th>') > 0 &&
                 js101.indexOf('>按流水推算</th>') < 0 &&
                 js101.indexOf('title="用导入流水推算出来的收益') > 0 &&
-                js101.indexOf('流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）') > 0);
+                html101.indexOf('流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）') > 0);
             ok('JS v1.42.24：全部汇总按主账本账户+日期+金额去重，不重复计入同一笔导入',
                 js101.indexOf('const key = lid + \'|\' + f.date + \'|\' + net;') > 0 &&
                 js101.indexOf('if (seen.has(key)) return;') > 0);
@@ -5556,8 +5560,10 @@ async function run() {
                 js102.indexOf('fmt(list[list.length - 1].v1)') > 0 &&
                 js102.indexOf("pct(ov ? ov.xirrTotal : null)") > 0 &&
                 js102.indexOf('<td class="num">${pct(twr)}</td>') > 0);
-            ok('JS v1.42.25：说明写明逐期相加 / 不相加 / 断月差异',
-                js102.indexOf('逐期相加') > 0 && js102.indexOf('不相加') > 0 && js102.indexOf('可能略有差异') > 0);
+            const html102 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            ok('HTML v1.42.28：口径说明收进折叠，仍写明逐期相加 / 不相加 / 断月差异',
+                html102.indexOf('id="rcSegGuide"') > 0 &&
+                html102.indexOf('逐期相加') > 0 && html102.indexOf('不相加') > 0 && html102.indexOf('可能略有差异') > 0);
             ok('CSS v1.42.25：合计行专属样式', css102.indexOf('#view-returncalc .rc-scroll tr.rc-sum td') > 0);
         }
 
@@ -5604,6 +5610,40 @@ async function run() {
                 js104.indexOf('init.body.length < 60000') < 0);
             const ver104 = JSON.parse(fs.readFileSync(path.join(REPO, 'version.json'), 'utf8')).version;
             ok('JS：APP_VERSION 与 version.json 一致', js104.indexOf("const APP_VERSION = '" + ver104 + "'") > 0);
+        }
+
+        stage = 'stage 105：收益核算页文案精简 + 导入入口合并（v1.42.28）';
+        console.log('\n--- stage 105：收益核算页文案精简 + 导入入口合并（v1.42.28） ---');
+        {
+            const html105 = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+            const js105 = fs.readFileSync(path.join(REPO, 'js', 'returncalc.js'), 'utf8');
+            ok('HTML v1.42.28：ABC 三个入口合并为「选择文件」一个按钮 + 一个 file input',
+                html105.indexOf('id="rcPickFile"') > 0 && html105.indexOf('id="rcFile"') > 0 &&
+                html105.indexOf('rcPickA') < 0 && html105.indexOf('rcPickB') < 0 && html105.indexOf('rcPickC') < 0 &&
+                html105.indexOf('rcFileA') < 0 && html105.indexOf('rcFileB') < 0 && html105.indexOf('rcFileC') < 0);
+            ok('JS v1.42.28：只有一个入口的绑定，且不再传 prefer（与拖放一样自动识别）',
+                js105.indexOf("if (t.id === 'rcPickFile') { $('#rcFile').click(); return; }") > 0 &&
+                js105.indexOf("if (t.id === 'rcFile') { handleFile(t.files[0]); t.value = ''; return; }") > 0 &&
+                js105.indexOf('async function handleFile(file)') > 0 &&
+                js105.indexOf("handleFile(e.dataTransfer.files[0])") > 0 &&
+                js105.indexOf('t.id.slice(-1)') < 0);
+            ok('JS v1.42.28：A/B/C 三种表格式与两组列映射仍在，不丢已支持的格式',
+                js105.indexOf('const FORMATS = {') > 0 &&
+                ['HEADERS_A','HEADERS_B','HEADERS_C','function detectFormat','rcColMapAB','rcColMapC'].every(k => js105.indexOf(k) > 0));
+            ok('JS v1.42.28：分段明细说明缩成一句，走势图/对照卡/账户栏文案同步精简',
+                js105.indexOf('差额只提示不改数。详细口径见下方。') > 0 &&
+                js105.indexOf('收益率 = 当月收益 ÷ 当月本钱') > 0 &&
+                js105.indexOf('市值 + 流水日期') > 0 &&
+                js105.indexOf('市值与收益自动取月度盘点') > 0 &&
+                js105.indexOf('口径：资产负债里「是 0 不记」') < 0);
+            ok('HTML v1.42.28：长口径与导入规则收进折叠，主界面只留短提示',
+                html105.indexOf('id="rcSegGuide"') > 0 &&
+                html105.indexOf('<summary>口径说明</summary>') > 0 &&
+                html105.indexOf('<summary>说明</summary>') > 0 &&
+                html105.indexOf('也可把文件拖到这里') > 0 &&
+                html105.indexOf('表格格式与判定规则') < 0);
+            const ver105 = JSON.parse(fs.readFileSync(path.join(REPO, 'version.json'), 'utf8')).version;
+            ok('HTML：版本号已同步', html105.indexOf('sw.js?v=' + ver105) > 0);
         }
 
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');

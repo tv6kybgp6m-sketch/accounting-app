@@ -230,9 +230,9 @@ const HEADERS_A = ['序号','交收日期','发生日期','证券代码','证券
 const HEADERS_B = ['证券代码','成交日期','成交价格','成交数量','发生金额','资金余额','剩余数量','合同编号','业务名称','印花税','佣金','经手费','证管费','结算费','过户费','其他费用','币种'];
 const HEADERS_C = ['交易日期','出金','入金'];
 const FORMATS = {
-    A: { headers: HEADERS_A, label: 'A 类（15 列）', dateKeys: ['发生日期','交收日期'], catKeys: ['交易类别'], amtKeys: ['发生金额','成交金额'], nameKeys: ['证券名称','证券代码'], keyCols: ['发生日期','交易类别'] },
-    B: { headers: HEADERS_B, label: 'B 类（17 列）', dateKeys: ['成交日期'], catKeys: ['业务名称'], amtKeys: ['发生金额'], nameKeys: ['证券代码'], keyCols: ['成交日期','业务名称'] },
-    C: { headers: HEADERS_C, label: 'C 类（出入金分列）', dateKeys: ['交易日期'], catKeys: [], amtKeys: ['入金','出金'], nameKeys: [], keyCols: ['出金','入金'] }
+    A: { headers: HEADERS_A, label: 'A 类', dateKeys: ['发生日期','交收日期'], catKeys: ['交易类别'], amtKeys: ['发生金额','成交金额'], nameKeys: ['证券名称','证券代码'], keyCols: ['发生日期','交易类别'] },
+    B: { headers: HEADERS_B, label: 'B 类', dateKeys: ['成交日期'], catKeys: ['业务名称'], amtKeys: ['发生金额'], nameKeys: ['证券代码'], keyCols: ['成交日期','业务名称'] },
+    C: { headers: HEADERS_C, label: 'C 类', dateKeys: ['交易日期'], catKeys: [], amtKeys: ['入金','出金'], nameKeys: [], keyCols: ['出金','入金'] }
 };
 const EXT_IN = /银证转入|银行转证券|银行转存|银证转存|转入|入金|存管转入|资金转入|银证转账.*入|转存/;
 const EXT_OUT = /银证转出|证券转银行|银行转取|银证转取|转出|出金|存管转出|资金转出|银证转账.*出|转取/;
@@ -559,8 +559,8 @@ function renderAcctBar() {
     if (importCard) importCard.style.display = isTotal() ? 'none' : 'block';
     const who = memberOf();
     $('#rcBarNote').textContent = isTotal()
-        ? `汇总视图：合并 ${ids.length} 个核算账户的导入流水，市值与收益额取月度盘点（成员：${who}）。`
-        : `核算账户「${cur().name}」→ 关联主账本账户「${ledgerIdOf(cur()) ? ledgerNameOf(ledgerIdOf(cur())) : '未关联'}」；市值与收益额自动取月度盘点，导入流水只提供进出日期。`;
+        ? `汇总 ${ids.length} 个核算账户（成员：${who}）；市值与收益取月度盘点。`
+        : `关联「${ledgerIdOf(cur()) ? ledgerNameOf(ledgerIdOf(cur())) : '未关联'}」；市值与收益自动取月度盘点。`;
     // 翻转方向是每个核算账户各自保存的：切账户 / 重新进入时同步复选框，免得显示和实际导入方向相反
     const flip = $('#rcFlipSign');
     if (flip) flip.checked = isTotal() ? false : !!cur().flipSign;
@@ -577,7 +577,7 @@ function syncFlowFold() {
     const flows = a ? (a.flows || []) : selectedFlows();
     const tin = flows.reduce((s, f) => s + (f.dir === 'out' ? 0 : (num(f.amt) || 0)), 0);
     const tout = flows.reduce((s, f) => s + (f.dir === 'out' ? (num(f.amt) || 0) : 0), 0);
-    $('#rcToggleFlows').textContent = `出入金记录（${flows.length} 笔） ${flowsOpen ? '▾ 收起' : '▸ 展开'}`;
+    $('#rcToggleFlows').textContent = `${flows.length} 笔 ${flowsOpen ? '▾ 收起' : '▸ 展开'}`;
     $('#rcFlowSummary').textContent = flows.length ? `转入 ${fmt(tin)} · 转出 ${fmt(tout)} · 净转入 ${fmt(tin - tout)}` : '暂无记录';
     $('#rcFlowListBox').style.display = flowsOpen ? 'block' : 'none';
     $('#rcAddFlow').style.display = isTotal() ? 'none' : 'inline-block';
@@ -591,7 +591,7 @@ function renderFlows() {
             <td><input class="num" style="width:140px;text-align:right" data-i="${i}" data-k="amt" value="${esc(f.amt)}"></td>
             <td><input style="width:100%" data-i="${i}" data-k="note" value="${esc(f.note || '')}" placeholder="可选"></td>
             <td><button type="button" class="ghost sm" data-del="${i}">删</button></td>
-        </tr>`).join('') : '<tr><td colspan="5" class="rc-muted">还没有导入流水，可导入券商表格或点「手动加一笔」</td></tr>';
+        </tr>`).join('') : '<tr><td colspan="5" class="rc-muted">暂无流水，可导入文件或手动加一笔</td></tr>';
     } else {
         $('#rcFlowBody').innerHTML = selectedFlows().length ? selectedFlows().map(f => `<tr>
             <td>${esc(f.date)}</td><td>${f.net > 0 ? '转入' : '转出'}</td><td class="num">${fmt(Math.abs(f.net))}</td><td colspan="2" class="rc-muted">汇总视图（只读）</td>
@@ -603,7 +603,7 @@ function renderFlows() {
 function renderPreview() {
     const hasMeta = !!(previewMeta && previewMeta.header.length);
     $('#rcPreviewBox').style.display = (previewRows.length || hasMeta) ? 'block' : 'none';
-    $('#rcPreviewTitle').textContent = `交割单预览 · ${FORMATS[previewRows.fmt || 'A'].label} · 共 ${previewRows.length} 行`;
+    $('#rcPreviewTitle').textContent = `预览 · ${FORMATS[previewRows.fmt || 'A'].label} · ${previewRows.length} 行`;
     if (hasMeta) {
         const used = previewRows.cols || {};
         const opts = sel => `<option value="">（自动）</option>` + previewMeta.header.map(h =>
@@ -627,13 +627,13 @@ function renderPreview() {
         <td>${esc(r.date)}</td><td>${esc(r.cat)}</td><td>${esc(r.name)}</td>
         <td class="num">${fmt(r.amount)}</td>
         <td><span class="rc-tag ${r.checked ? 'in' : ''}">${r.checked ? '计入现金流' : '账户内/忽略'}</span></td>
-    </tr>`).join('') : '<tr><td colspan="6" class="rc-muted">没有解析出有效记录：检查下方「列映射」是否指对了日期 / 业务类别 / 金额列</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="6" class="rc-muted">没解析出记录，检查下方列是否指对</td></tr>';
     const n = previewRows.filter(r => r.checked).length;
     const all = $('#rcCheckAll');
     all.checked = n === previewRows.length && n > 0;
     all.indeterminate = n > 0 && n < previewRows.length;
     $('#rcToggleAll').textContent = n === previewRows.length && n > 0 ? '全不选' : '全选';
-    $('#rcPreviewFoot').textContent = `已勾选 ${n} 笔外部现金流；其余为账户内买卖/分红/费用，不计入。`;
+    $('#rcPreviewFoot').textContent = `已勾选 ${n} 笔出入金；其余为账户内变动，不计入。`;
 }
 function renderMetrics(cards) {
     $('#rcMetrics').innerHTML = cards.map(([lab, val, note, v, tone = true]) =>
@@ -668,8 +668,8 @@ function renderTrend(monthly) {
         return;
     }
     note.textContent = isRate
-        ? '月度收益率 = 本月月度盘点收益 ÷ 本月本钱（填了净入金用「期初+净入金÷2」，没填用「期初期末平均」，与投资收益页一致）；没记收益的月份画在 0%（灰点），只有缺上月余额的月份才断线'
-        : '月度收益额 = 月度盘点每月收益；没记收益的月份画在 0 轴（灰点），红为盈利、绿为亏损（与投资收益页一致）';
+        ? '收益率 = 当月收益 ÷ 当月本钱；没记收益按 0% 显示（灰点），只有缺上月余额才断线'
+        : '收益额取月度盘点；没记收益按 0 显示（灰点），红为盈利、绿为亏损';
     const palette = chartPalette();
     const colors = values.map((v, i) => (v == null || missing[i]) ? '#c7c7cc' : (v < 0 ? '#34c759' : '#ff3b30'));
     const pointRadii = monthly.map((s, i) => missing[i] ? (monthly.length > 24 ? 2 : 4) : (monthly.length > 24 ? 0 : 3));
@@ -758,19 +758,19 @@ function calc() {
     const diff = ov && ov.diff != null ? ov.diff : null;
     const tol = ov ? tolOf(Math.abs(ov.v1 || 0) + Math.abs(ov.v0 || 0) + Math.abs(ov.net || 0)) : 0;
     const aligned = diff != null && Math.abs(diff) <= tol;
-    const diffNote = diff == null ? '需同时有月度盘点收益与余额'
-        : (aligned ? '已对齐（容差内）' : '请到月度盘点核对');
+    const diffNote = diff == null ? '需收益与余额'
+        : (aligned ? '已对齐' : '请核对月度盘点');
     renderMetrics([
-        ['XIRR 年化（整段）', pct(ov ? ov.xirr : null), '月度盘点市值 + 流水日期', ov ? ov.xirr : null],
-        ['总收益 XIRR 收益率', pct(ov ? ov.xirrTotal : null), '按整段天数复利，不年化', ov ? ov.xirrTotal : null],
-        ['TWR 时间加权', pct(twr), `月度盘点逐月连乘 ${twrRates.length} 期`, twr],
-        ['累计收益（月度盘点）', profitLedger != null ? '¥ ' + fmt(profitLedger) : '—', '与资产负债月度盘点一致', profitLedger],
+        ['XIRR 年化（整段）', pct(ov ? ov.xirr : null), '市值 + 流水日期', ov ? ov.xirr : null],
+        ['总收益 XIRR 收益率', pct(ov ? ov.xirrTotal : null), '本期，不年化', ov ? ov.xirrTotal : null],
+        ['TWR 时间加权', pct(twr), `逐月连乘 ${twrRates.length} 期`, twr],
+        ['累计收益（月度盘点）', profitLedger != null ? '¥ ' + fmt(profitLedger) : '—', '月度盘点合计', profitLedger],
         ['核对差额', diff != null ? '¥ ' + fmt(diff) : '—', diffNote, diff, false]
     ]);
     renderTrend(monthly);
     const scopeTxt = ids.length ? ids.map(ledgerNameOf).join('、') : '未关联主账本账户';
-    const memberHint = memberOf() !== 'all' ? ' 注意：导入流水不按成员区分，对照流水类数字请切到「全部成员」。' : '';
-    $('#rcCalcNote').textContent = `关联账户：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。市值与收益额取自月度盘点，导入流水只提供每笔进出的准确日期；差额只提示，不改写账本。${memberHint}`;
+    const memberHint = memberOf() !== 'all' ? ' 注意：导入流水不按成员区分，请切到「全部成员」。' : '';
+    $('#rcCalcNote').textContent = `关联：${scopeTxt}｜成员：${memberOf()}｜区间：${filteredMonths.length ? filteredMonths[0] + ' ~ ' + filteredMonths[filteredMonths.length - 1] : '无'}。差额只提示，不改账本。${memberHint}`;
 
     document.querySelectorAll('#view-returncalc [data-rc-view]').forEach(b => b.classList.toggle('on', b.dataset.rcView === rcState.view));
     const body = $('#rcSegBody');
@@ -782,7 +782,7 @@ function calc() {
                 <td>${esc(lid ? '自动读取月度盘点' : '请在上方选择关联账户')}</td></tr>`;
         }).join('');
         body.innerHTML = `<tr><th>核算账户</th><th>关联主账本账户</th><th class="num">导入笔数</th><th class="num">最近月末市值</th><th>数据来源</th></tr>` + rows;
-        $('#rcSegNote').textContent = '点「按年 / 按月」查看每月、每年的 XIRR 与月度盘点收益对照。';
+        $('#rcSegNote').textContent = '切「按年 / 按月」看逐期明细。';
         return;
     }
     const list = rcState.view === 'year' ? yearly : monthly;
@@ -795,7 +795,7 @@ function calc() {
             <td class="num">${fmt(s.profitImplied)}</td><td class="num">${s.diff != null ? fmt(s.diff) : '—'}</td>
             <td class="num">${pct(s.xirrTotal)}</td><td class="num">${pct(s.twr)}</td><td>${esc(s.source)}</td></tr>`).join('') +
         sumSegmentRow(list, ov, twr);
-    $('#rcSegNote').textContent = '口径：资产负债里「是 0 不记」→ 月度盘点缺某月余额按 0 算，所以期初缺（首月、清仓后重新入金）默认 0 起算、不再出现横线；当年还没走完时，期末取最新有记录的月份。期初 / 期末总资产 = 对应月末的盘点余额合计；净入金 = 月度盘点里填的（没填显示 —），可核对「期末 − 期初 − 净入金 = 收益」。流水推算收益 = 用导入的券商出入金推算出来的收益（不是流水金额，也不是净入金）：本期末市值 − 上期末市值 − 段内导入净转入；差额只提示，不自动改数。TWR 与投资收益页同口径：逐月连乘，填了净入金用「期初 + 净入金÷2」，没填则用「期初期末平均」。XIRR（本期）是资金加权收益折回本期，和 TWR 同量级；顶部卡片才是年化。合计行：净入金 / 收益 / 流水推算收益 / 差额逐期相加，期初总资产取第一期、期末总资产取最后一期（不相加）；XIRR（本期）/ TWR（本期）放整段值，不相加。中间有整月没记录或还没导入流水时，顶部整段卡片与合计行可能略有差异。';
+    $('#rcSegNote').textContent = '净入金 / 收益取月度盘点；流水推算收益取导入流水；差额只提示不改数。详细口径见下方。';
 }
 
 /* ---------- 事件 ---------- */
@@ -805,7 +805,8 @@ function switchTo(id) {
     previewRows = []; previewMeta = null; renderPreview();
     save(); renderFlows();
 }
-async function handleFile(file, prefer) {
+// v1.42.28：三个格式入口合并成一个，表格由 detectFormat 自动识别（原本拖放就是这么走的）
+async function handleFile(file) {
     if (!file) return;
     try {
         const buf = await file.arrayBuffer();
@@ -815,15 +816,14 @@ async function handleFile(file, prefer) {
         else if (/\.csv$|\.txt$/i.test(file.name)) rows = parseCSV(decodeBytes(buf));
         else if (/\.xlsx$/i.test(file.name)) rows = await readXlsx(buf);
         else throw new Error('暂不支持 .xls 二进制格式，请在券商导出时选 .xlsx 或 .csv');
-        previewMeta = { rawRows: rows, prefer, header: (rows[detectFormat(rows, prefer).h] || []).map(normCell).filter(Boolean), overrides: {} };
-        previewRows = parseRows(rows, prefer, previewMeta.overrides);
+        previewMeta = { rawRows: rows, prefer: '', header: (rows[detectFormat(rows).h] || []).map(normCell).filter(Boolean), overrides: {} };
+        previewRows = parseRows(rows, '', previewMeta.overrides);
         const label = FORMATS[previewRows.fmt || 'A'].label;
-        const mismatch = prefer && previewRows.fmt && previewRows.fmt !== prefer;
         const checked = previewRows.filter(r => r.checked).length;
-        let diag = `将导入到核算账户「${esc(cur().name)}」。`;
-        if (!previewRows.length) diag = `<span class="up">没有解析出有效记录</span>。识别到的表头：${esc(previewMeta.header.join(' / '))}；可在下方「列映射」手动指定列。`;
-        else if (!checked) diag = `<span class="up">没有自动勾选到外部现金流</span>。识别到的类别：${esc(previewRows.cats.slice(0, 15).join('、') || '无')}。`;
-        $('#rcImportMsg').innerHTML = `已读取 <b>${esc(file.name)}</b>（${mismatch ? '按实际表头识别为 ' : ''}${label}），共 ${rows.length} 行，识别 ${previewRows.length} 条，默认勾选 ${checked} 笔。${diag}`;
+        let diag = '';
+        if (!previewRows.length) diag = `表头：${esc(previewMeta.header.join(' / '))}；可在下方手动指定列。`;
+        else if (!checked) diag = `没勾到出入金，识别到的类别：${esc(previewRows.cats.slice(0, 15).join('、') || '无')}。`;
+        $('#rcImportMsg').innerHTML = `已读取 <b>${esc(file.name)}</b>（${label}），识别 ${previewRows.length} 条，勾选 ${checked} 笔。${diag}`;
         renderPreview();
     } catch(e) {
         $('#rcImportMsg').innerHTML = `<span class="up">导入失败：${esc(e.message || e)}</span>`;
@@ -866,9 +866,7 @@ function bind() {
         if (t.id === 'rcToggleFlows') { flowsOpen = !flowsOpen; syncFlowFold(); return; }
         if (t.id === 'rcAddFlow') { if (!isTotal()) { cur().flows.push({ date: todayYMD(), dir: 'in', amt: '', note: '' }); flowsOpen = true; save(); renderFlows(); } return; }
         if (t.dataset.del !== undefined) { cur().flows.splice(Number(t.dataset.del), 1); save(); renderFlows(); return; }
-        if (t.id === 'rcPickA') { $('#rcFileA').click(); return; }
-        if (t.id === 'rcPickB') { $('#rcFileB').click(); return; }
-        if (t.id === 'rcPickC') { $('#rcFileC').click(); return; }
+        if (t.id === 'rcPickFile') { $('#rcFile').click(); return; }
         if (t.id === 'rcToggleAll') { setAllPreview(!previewRows.every(r => r.checked)); return; }
         if (t.id === 'rcApplyImport') {
             const chosen = previewRows.filter(r => r.checked);
@@ -888,9 +886,7 @@ function bind() {
     });
     root.addEventListener('change', e => {
         const t = e.target;
-        if (t.id === 'rcFileA' || t.id === 'rcFileB' || t.id === 'rcFileC') {
-            handleFile(t.files[0], t.id.slice(-1)); t.value = ''; return;
-        }
+        if (t.id === 'rcFile') { handleFile(t.files[0]); t.value = ''; return; }
         if (t.id === 'rcLedgerAccount') { if (!isTotal()) { cur().ledgerAccountId = t.value; save(); calc(); } return; }
         if (t.id === 'rcFlipSign') { if (!isTotal()) { cur().flipSign = t.checked; save(); } return; }
         if (t.dataset.p !== undefined && t.type === 'checkbox') { previewRows[Number(t.dataset.p)].checked = t.checked; renderPreview(); return; }
