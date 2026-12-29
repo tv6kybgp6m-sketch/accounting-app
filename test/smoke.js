@@ -5561,6 +5561,33 @@ async function run() {
             ok('CSS v1.42.25：合计行专属样式', css102.indexOf('#view-returncalc .rc-scroll tr.rc-sum td') > 0);
         }
 
+        stage = 'stage 103：切后台立即同步（v1.42.26）';
+        console.log('\n--- stage 103：切后台立即同步（v1.42.26） ---');
+        {
+            const js103 = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
+            ok('JS v1.42.26：新增 syncOnBackground，先落盘再撤防抖再跑完整同步',
+                js103.indexOf('function syncOnBackground()') > 0 &&
+                js103.indexOf('if (__saveTimer) flushState();') > 0 &&
+                js103.indexOf('clearTimeout(__remotePushTimer); __remotePushTimer = null;') > 0 &&
+                js103.indexOf("remoteSyncCycle('background')") > 0);
+            ok('JS v1.42.26：无待传改动 / 已有同步在跑 / 5 秒内重复触发都不发',
+                js103.indexOf('!remoteSyncReady() || storageBlocked() || __remoteBusy') > 0 &&
+                js103.indexOf('syncFingerprint() === __lastPushedFingerprint') > 0 &&
+                js103.indexOf('Date.now() - __bgSyncStartedAt < 5000') > 0);
+            ok('JS v1.42.26：后台写请求加 keepalive，大载荷退回普通 fetch',
+                js103.indexOf('__backgroundSyncing && init.body.length < 60000') > 0 &&
+                js103.indexOf('init.keepalive = true') > 0);
+            ok('JS v1.42.26：hidden 与 pagehide 都接上触发点，清口令挪到发起同步之后',
+                js103.indexOf("document.visibilityState === 'hidden') syncOnBackground()") > 0 &&
+                js103.indexOf("'pagehide', () => { syncOnBackground(); __sessionSecret = '';") > 0);
+            ok('JS v1.42.26：6 秒防抖与启动/回前台兜底保持不变',
+                js103.indexOf('remoteSyncCycle(\'auto\');\n    }, 6000);') > 0 &&
+                js103.indexOf("remoteSyncCycle('foreground')") > 0 &&
+                js103.indexOf("remoteSyncCycle('startup')") > 0);
+            const ver103 = JSON.parse(fs.readFileSync(path.join(REPO, 'version.json'), 'utf8')).version;
+            ok('JS：APP_VERSION 与 version.json 一致', js103.indexOf("const APP_VERSION = '" + ver103 + "'") > 0);
+        }
+
         console.log('\n=== 结束' + (failures ? '（有 ' + failures + ' 项失败）' : '（全过）')+ ' ===');
     } catch (e) {
         console.log('  [FATAL @ ' + stage + '] ' + (e && e.stack || e));

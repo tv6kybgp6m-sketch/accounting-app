@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.25';
+const APP_VERSION = '1.42.26';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -3660,6 +3660,9 @@ let __remoteAlertedAt = 0;
 let __remoteNeedRewrite = false;
 // 上一次从远端读到的内容指纹（也是成功推送后的内容），用来避免重复回推
 let __remoteSeenFingerprint = null;
+// v1.42.26：切后台那次同步进行中，gistApi 给写请求加 keepalive。
+let __backgroundSyncing = false;
+let __bgSyncStartedAt = 0;
 
 function loadRemoteSyncConfig() {
     try {
@@ -3697,6 +3700,9 @@ async function gistApi(path, method, body) {
     if (body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
+        // v1.42.26：切后台那次同步要让请求在页面被 iOS 冻住后还有机会发完。
+        // keepalive 的 body 上限约 64KB，大账本退回普通 fetch（回前台/启动会兜底）。
+        if (__backgroundSyncing && init.body.length < 60000) init.keepalive = true;
     }
     try {
         const res = await fetch(GIST_API + path, init);
@@ -3903,6 +3909,21 @@ function scheduleRemoteSync() {
         if (syncFingerprint() === __lastPushedFingerprint) return;   // 内容没变就别白传一次
         remoteSyncCycle('auto');
     }, 6000);
+}
+
+// v1.42.26：iOS 主屏幕 PWA 一切到后台就把页面冻住，挂在页面里的 6 秒防抖定时器
+// 永远跑不到，刚记的那笔只落在本机，第二天打开才补推。把「切后台 / 锁屏」本身
+// 变成触发点：先落盘 → 撤掉待触发的防抖 → 立刻跑一次完整同步（先拉后推，
+// 不会拿本机旧数据盖掉 Mac 上的新数据）。6 秒防抖保留给连续记账，数值不动。
+function syncOnBackground() {
+    if (__saveTimer) flushState();                 // 最新一笔先落盘（内部会重排一次 6 秒防抖）
+    if (!remoteSyncReady() || storageBlocked() || __remoteBusy) return;
+    if (__remotePushTimer) { clearTimeout(__remotePushTimer); __remotePushTimer = null; }
+    if (syncFingerprint() === __lastPushedFingerprint) return;   // 没有待传的改动
+    if (Date.now() - __bgSyncStartedAt < 5000) return;           // hidden + pagehide 连着来时只发一次
+    __bgSyncStartedAt = Date.now();
+    __backgroundSyncing = true;
+    remoteSyncCycle('background').finally(() => { __backgroundSyncing = false; });
 }
 
 function startRemotePolling() {
@@ -18000,10 +18021,11 @@ async function init() {
         updateSidebarSummary();
     }
 
-    // 关页面 / 切到后台时把待写入的数据立刻落盘
-    window.addEventListener('pagehide', () => { __sessionSecret = ''; if (__saveTimer) flushState(); });
+    // 关页面 / 切到后台时把待写入的数据立刻落盘，并立刻发起一次云同步（v1.42.26）
+    // pagehide 里清口令放在发起同步之后，让这次同步还能用到本次会话的密钥。
+    window.addEventListener('pagehide', () => { syncOnBackground(); __sessionSecret = ''; if (__saveTimer) flushState(); });
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden' && __saveTimer) flushState();
+        if (document.visibilityState === 'hidden') syncOnBackground();
     });
 
     // 首访自动播种示例数据这条已经整个拿掉了（v1.39.26）：示例数据会和真实数据混在一起，
