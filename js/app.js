@@ -6,7 +6,7 @@
 // 当前版本号。逐版本的改动记录在仓库根目录的 CHANGELOG.md（从 git 历史生成），
 // 这里只留当前版本 —— 以前是把几千字的更新日志挤在这一行的注释里，
 // 读代码第一眼看到的全是历史，真正要看的东西反而找不到。
-const APP_VERSION = '1.42.26';
+const APP_VERSION = '1.42.27';
 
 // 对账容差：按"这个月动过多少钱"的 1% 算，下限 50 元、上限 500 元。
 // 上限是必须的：不封顶时净资产月增 30 万会放过 3000 元漏记，体检结论不可信；
@@ -3701,8 +3701,12 @@ async function gistApi(path, method, body) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
         // v1.42.26：切后台那次同步要让请求在页面被 iOS 冻住后还有机会发完。
-        // keepalive 的 body 上限约 64KB，大账本退回普通 fetch（回前台/启动会兜底）。
-        if (__backgroundSyncing && init.body.length < 60000) init.keepalive = true;
+        // v1.42.27：keepalive 的 64KB 上限按 UTF-8 字节算，中文账本不能按字符数估，
+        // 否则 6 万字符的中文 JSON 会超限让 fetch 直接抛错，反而把这次同步搞失败。
+        if (__backgroundSyncing) {
+            const bodyBytes = typeof Blob === 'function' ? new Blob([init.body]).size : init.body.length;
+            if (bodyBytes < 60000) init.keepalive = true;   // 大账本退回普通 fetch，回前台/启动兜底
+        }
     }
     try {
         const res = await fetch(GIST_API + path, init);
@@ -3918,9 +3922,11 @@ function scheduleRemoteSync() {
 function syncOnBackground() {
     if (__saveTimer) flushState();                 // 最新一笔先落盘（内部会重排一次 6 秒防抖）
     if (!remoteSyncReady() || storageBlocked() || __remoteBusy) return;
-    if (__remotePushTimer) { clearTimeout(__remotePushTimer); __remotePushTimer = null; }
     if (syncFingerprint() === __lastPushedFingerprint) return;   // 没有待传的改动
+    // v1.42.27：去重判断要放在撤定时器之前。5 秒内又切走时这次不发，但 6 秒防抖
+    // 必须留着排队，否则「去重挡住了、防抖也清掉了」就没有任何任务会去推新改动。
     if (Date.now() - __bgSyncStartedAt < 5000) return;           // hidden + pagehide 连着来时只发一次
+    if (__remotePushTimer) { clearTimeout(__remotePushTimer); __remotePushTimer = null; }
     __bgSyncStartedAt = Date.now();
     __backgroundSyncing = true;
     remoteSyncCycle('background').finally(() => { __backgroundSyncing = false; });
